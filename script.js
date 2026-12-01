@@ -198,6 +198,8 @@ const state = {
   battleActive: true,
   cycle: 0,
   karma: 0,
+  offlineLevels: 0,
+  offlineLastClaim: Date.now(),
   perks: [0, 0, 0, 0, 0, 0],
   artShards: 8,
   refineShards: 5,
@@ -346,6 +348,13 @@ try {
     };
   }
 } catch (e) {}
+try {
+  const savedOffline = JSON.parse(localStorage.getItem("blade-samsara-offline") || "null");
+  if (savedOffline) {
+    state.offlineLevels = Math.max(0, Math.min(12, Number(savedOffline.offlineLevels) || 0));
+    state.offlineLastClaim = Math.max(0, Number(savedOffline.offlineLastClaim) || Date.now());
+  }
+} catch (e) {}
 const upgrades = [
   ["Might", "Attack power", "ATK"],
   ["Vitality", "Maximum health", "HP"],
@@ -370,9 +379,9 @@ function costs(i) {
   );
 }
 function effectiveTrainingLevel(i) {
-  // Silver training adds flat levels (base value). Gold training is the
-  // separate multiplicative layer applied to the same training stat.
-  return (state.training[i] + state.goldTraining[i] * 5) * goldTrainingMultiplier(i);
+  // Silver training contributes additive base levels.
+  // Gold training contributes only a true multiplicative modifier.
+  return state.training[i] * goldTrainingMultiplier(i);
 }
 
 function goldTrainingMultiplier(i) {
@@ -405,11 +414,21 @@ function maxHp() {
     (1 + state.perks[4] * 0.05)
   );
 }
+function gearOwnedBonus(key) {
+  return state.ownedGear.reduce((sum, g) => {
+    if (g.bonusType !== key) return sum;
+    const stars = g.stars || 1;
+    return sum + (g.ownedBonus || g.bonus || 0) * stars;
+  }, 0);
+}
+function gearEquippedBonus(key) {
+  return state.ownedGear.reduce((sum, g) => {
+    if (!g.equipped || g.bonusType !== key) return sum;
+    return sum + (g.equippedBonus || g.bonus || 0);
+  }, 0);
+}
 function gearBonus(key) {
-  return state.ownedGear.reduce(
-    (a, g) => a + (g.equipped && g.bonusType === key ? g.bonus : 0),
-    0,
-  );
+  return gearOwnedBonus(key) + gearEquippedBonus(key);
 }
 function critStats() {
   const artCrit = state.artPerks.reduce(
@@ -482,6 +501,35 @@ function persistAchievements() {
     );
   } catch (e) {}
 }
+function persistOffline() {
+  try {
+    localStorage.setItem("blade-samsara-offline", JSON.stringify({
+      offlineLevels: state.offlineLevels,
+      offlineLastClaim: state.offlineLastClaim,
+    }));
+  } catch (e) {}
+}
+function updateOfflineLevels() {
+  const now = Date.now();
+  const elapsed = Math.max(0, now - (state.offlineLastClaim || now));
+  const pending = Math.floor(elapsed / (2 * 60 * 60 * 1000));
+  state.offlineLevels = Math.min(12, (state.offlineLevels || 0) + pending);
+  if (pending > 0) state.offlineLastClaim = (state.offlineLastClaim || now) + pending * 2 * 60 * 60 * 1000;
+  if (!state.offlineLastClaim) state.offlineLastClaim = now;
+  persistOffline();
+  return state.offlineLevels;
+}
+function claimOfflineKarma() {
+  updateOfflineLevels();
+  if (!state.offlineLevels) return toast("No Offline Progress ready");
+  const reward = state.offlineLevels * 10;
+  state.karma += reward;
+  state.offlineLevels = 0;
+  persistOffline();
+  render();
+  toast(`Claimed ${reward} Karma Points`);
+}
+window.addEventListener("beforeunload", persistOffline);
 function addAchievementProgress(type, amount = 1) {
   state.achievements[type] = (state.achievements[type] || 0) + amount;
   persistAchievements();
@@ -835,14 +883,17 @@ function gearHTML() {
   if (state.gearSub === "PETS") return subtabs + petsHTML();
   if (state.gearSub === "SUMMON") return subtabs + summonHTML();
   const slots = ["Weapon","Head","Body","Cape","Aura","Ring"];
-  const equippedStrip = slots.map(s=>{const g=state.gear[s];return `<div class="item gear-slot gear-${s.toLowerCase()}"><div class="item-top"><span class="item-name">${s}</span><span class="tag">${g ? g.rarity : "EMPTY"}</span></div><div class="item-desc">${g ? `${g.name} · +${g.bonus}${g.bonusType === "atk" ? "% ATK" : g.bonusType === "hp" ? "% HP" : "% Silver"}` : "No relic equipped"}</div>${g ? `<button class="btn secondary" onclick="refineGear('${s}')">REFINE · ${state.refineShards} SHARDS</button>` : ""}</div>`}).join("");
+  const equippedStrip = slots.map(s=>{const g=state.gear[s];const effectType=g ? (g.bonusType === "atk" ? "ATK" : g.bonusType === "hp" ? "HP" : "Silver") : "";return `<div class="item gear-slot gear-${s.toLowerCase()}"><div class="item-top"><span class="item-name">${s}</span><span class="tag">${g ? g.rarity : "EMPTY"}</span></div><div class="item-desc">${g ? `${g.name}<br><span class="equipped-effect">Equipped +${g.equippedBonus || g.bonus}% ${effectType}</span><br><span class="owned-effect">Owned +${(g.ownedBonus || g.bonus) * (g.stars || 1)}%</span> · ${g.stars || 1}★ · Refine ${g.refineLevel || 0}` : "No relic equipped"}</div>${g ? `<button class="btn secondary" onclick="refineGear('${s}')">REFINE EQUIPPED · ${state.refineShards} SHARDS</button>` : ""}</div>`}).join("");
   const owned = state.ownedGear
     .filter(g => state.selectedRarity === "All" || g.rarity === state.selectedRarity)
     .sort((a,b) => rarityRank(b.rarity)-rarityRank(a.rarity) || b.bonus-a.bonus);
   const collection = owned.length ? owned.map(g => {
-    const stars = "★".repeat(Math.max(1, rarityRank(g.rarity)+1));
-    const bonusLabel = g.bonusType === "atk" ? `ATK +${g.bonus}%` : g.bonusType === "hp" ? `HP +${g.bonus}%` : `Silver +${g.bonus}%`;
-    return `<div class="owned-gear-card gear-${g.slot.toLowerCase()} ${g.equipped ? "equipped" : ""}"><div class="owned-gear-stars">${stars}</div><div class="owned-gear-name">${g.name}</div><div class="owned-gear-bonus">${bonusLabel}</div><button class="owned-gear-action ${g.equipped ? "remove" : ""}" onclick="${g.equipped ? `unequipGear('${g.slot}')` : `equipOwnedGear('${g.id}')`} ">${g.equipped ? "REMOVE" : "EQUIP"}</button></div>`;
+    const stars = g.stars || Math.max(1, rarityRank(g.rarity)+1);
+    const starsText = "★".repeat(stars);
+    const effectType = g.bonusType === "atk" ? "ATK" : g.bonusType === "hp" ? "HP" : "Silver";
+    const ownedValue = (g.ownedBonus || g.bonus || 0);
+    const equippedValue = g.equippedBonus || g.bonus || 0;
+    return `<div class="owned-gear-card gear-${g.slot.toLowerCase()} ${g.equipped ? "equipped" : ""}"><div class="owned-gear-stars">${starsText}</div><div class="owned-gear-name">${g.name}</div><div class="owned-gear-bonus"><span class="owned-effect">Owned +${ownedValue}% ${effectType}</span><br><span class="equipped-effect">Equipped +${equippedValue}% ${effectType}</span></div><button class="owned-gear-action ${g.equipped ? "remove" : ""}" onclick="${g.equipped ? `unequipGear('${g.slot}')` : `equipOwnedGear('${g.id}')`} ">${g.equipped ? "REMOVE" : "EQUIP"}</button></div>`;
   }).join("") : `<div class="empty-gear">No equipment in this rarity</div>`;
   const allSelected = state.selectedRarity === "All" ? "selected" : "";
   const allFilter = `<button class="rarity ${allSelected}" onclick="selectRarity('All')"><span>All</span><b>★</b>${state.ownedGear.length} owned</button>`;
@@ -949,10 +1000,13 @@ function refineGear(slot) {
   if (!g) return;
   if (state.refineShards < 1) return toast("Need Refine Shards");
   state.refineShards--;
-  g.bonus += 2;
+  g.refineLevel = (g.refineLevel || 0) + 1;
+  g.ownedBonus = g.ownedBonus ?? g.bonus ?? 0;
+  g.equippedBonus = (g.equippedBonus ?? g.bonus ?? g.ownedBonus) + Math.max(1, Math.round((g.stars || 1) * (2 + rarityRank(g.rarity) * 0.5)));
+  g.bonus = g.ownedBonus + g.equippedBonus;
   addGuidedProgress("refine");
   render();
-  toast(`${g.name} refined to +${g.bonus}`);
+  toast(`${g.name} equipped effect refined to +${g.equippedBonus}%`);
 }
 function realmHTML() {
   const qiReq = Math.floor(350 * Math.pow(2.15, state.realm * 3 + state.tier));
@@ -983,6 +1037,7 @@ function breakthrough() {
   );
 }
 function cycleHTML() {
+  updateOfflineLevels();
   const earned = Math.max(
     1,
     Math.floor(
@@ -1005,7 +1060,7 @@ function cycleHTML() {
     "Health",
     "Drop and chest rates",
   ];
-  return `<div class="card"><div class="item-top"><span class="item-name">Past-Life Resonance</span><span class="tag">CYCLE ${state.cycle}</span></div><div class="item-desc">Every cycle deepens your return. Permanent Spirit Qi multiplier stacks across all lives.</div><div class="item-meta"><span>Resonance ×${(1 + state.cycle * 0.1).toFixed(2)}</span><span>Karma Sparks ${fmt(state.karma)} ✦</span></div><button class="btn" style="margin-top:10px" onclick="reincarnate()">⟳ REINCARNATE · EARN ${fmt(earned)} KARMA</button><div class="muted" style="margin-top:6px">Resets Stage, Silver, Spirit Qi, Training, and Realm. Arts, Methods, Gear, and perks remain.</div></div><div class="card"><div class="card-title">Permanent Past-Life Perks</div>${names.map((n, i) => `<div class="item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${n} <span class="muted">Lv.${state.perks[i]}</span></span><button class="btn" onclick="buyPerk(${i})" ${state.karma < perkCost(i) ? "disabled" : ""}>${perkCost(i)} ✦</button></div><div class="item-desc">${desc[i]} · +${(state.perks[i] + 1) * 5}% per level</div></div>`).join("")}</div><div class="card"><div class="card-title">Cycle Record</div><div class="item-meta" style="margin-top:7px"><span>Highest Zone ${state.zone}</span><span>Highest Realm ${realms[state.realm]}</span><span>Cycles ${state.cycle}</span></div></div>`;
+  return `<div class="card"><div class="item-top"><span class="item-name">Past-Life Resonance</span><span class="tag">CYCLE ${state.cycle}</span></div><div class="item-desc">Every cycle deepens your return. Permanent Spirit Qi multiplier stacks across all lives.</div><div class="item-meta"><span>Resonance ×${(1 + state.cycle * 0.1).toFixed(2)}</span><span>Karma Points ${fmt(state.karma)} ✦</span></div><button class="btn" style="margin-top:10px" onclick="reincarnate()">⟳ REINCARNATE · EARN ${fmt(earned)} KARMA</button><div class="muted" style="margin-top:6px">Resets Stage, Silver, Spirit Qi, Training, and Realm. Arts, Methods, Gear, and perks remain.</div></div><div class="card"><div class="card-title">Offline Progress</div><div class="item-desc">Earn 10 Karma Points per 2-hour level. Maximum 12 levels (24 hours).</div><div class="mastery"><div class="mastery-head"><span>Offline levels</span><span>${state.offlineLevels}/12 · ${state.offlineLevels * 10} Karma ready</span></div><div class="tierbar"><i style="width:${Math.min(100, state.offlineLevels / 12 * 100)}%"></i></div></div><button class="btn" style="margin-top:9px" onclick="claimOfflineKarma()" ${state.offlineLevels ? "" : "disabled"}>CLAIM KARMA · ${state.offlineLevels * 10} ✦</button></div><div class="card"><div class="card-title">Permanent Past-Life Perks</div>${names.map((n, i) => `<div class="item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${n} <span class="muted">Lv.${state.perks[i]}</span></span><button class="btn" onclick="buyPerk(${i})" ${state.karma < perkCost(i) ? "disabled" : ""}>${perkCost(i)} ✦</button></div><div class="item-desc">${desc[i]} · +${(state.perks[i] + 1) * 5}% per level</div></div>`).join("")}</div><div class="card"><div class="card-title">Cycle Record</div><div class="item-meta" style="margin-top:7px"><span>Highest Zone ${state.zone}</span><span>Highest Realm ${realms[state.realm]}</span><span>Cycles ${state.cycle}</span></div></div>`;
 }
 function perkCost(i) {
   return 3 + state.perks[i] * 4;
@@ -1521,8 +1576,9 @@ function summon(count) {
     } else {
       const slots = ["Weapon", "Head", "Body", "Cape", "Aura", "Ring"];
       const slot = slots[Math.floor(Math.random() * slots.length)];
-      const g = { id: Date.now() + n, slot, rarity, name: `${rarity} ${slot} Relic`, bonus: Math.round((idx + 1) * 2.5), bonusType: slot === "Weapon" ? "atk" : slot === "Ring" ? "silver" : "hp", equipped: false };
-      state.ownedGear.push(g); state.gearOwned[rarity] = (state.gearOwned[rarity] || 0) + 1;
+      const ownedBonus = Math.round((idx + 1) * 2.5);
+      const g = { id: Date.now() + n, slot, rarity, name: `${rarity} ${slot} Relic`, stars: 1, ownedBonus, equippedBonus: Math.max(1, ownedBonus), bonus: ownedBonus, bonusType: slot === "Weapon" ? "atk" : slot === "Ring" ? "silver" : "hp", refineLevel: 0, equipped: false };
+      addOwnedEquipment(g);
       addGuidedProgress("equipment");
       results.push(g.name);
     }
@@ -1532,6 +1588,27 @@ function summon(count) {
 function equipPet(index) { const pet = state.ownedPets.find(p => p.index === index); if (!pet) return toast("Spirit Pet not owned"); state.activePet = index; render(); toast(`${petData[index][0]} is now fighting beside you`); }
 function upgradePet(index) { const pet = state.ownedPets.find(p => p.index === index); if (!pet || state.petTokens < 1) return; state.petTokens--; pet.level++; addGuidedProgress("petUpgrades"); render(); toast(`${petData[index][0]} upgraded to Lv.${pet.level}`); }
 function autoEquipPet() { if (!state.ownedPets.length) return toast("No Spirit Pets owned"); const pet = state.ownedPets.sort((a, b) => b.index - a.index || b.stars - a.stars)[0]; state.activePet = pet.index; render(); toast(`${petData[pet.index][0]} auto-equipped`); }
+function addOwnedEquipment(gear) {
+  const duplicate = state.ownedGear.find(g =>
+    g.slot === gear.slot && g.rarity === gear.rarity && g.name === gear.name
+  );
+  if (duplicate) {
+    duplicate.stars = Math.min(4, (duplicate.stars || 1) + 1);
+    const baseOwned = duplicate.ownedBonus ?? duplicate.bonus ?? gear.ownedBonus ?? 0;
+    duplicate.ownedBonus = baseOwned + (gear.ownedBonus || 0);
+    duplicate.equippedBonus = duplicate.equippedBonus ?? duplicate.bonus ?? duplicate.ownedBonus;
+    duplicate.bonus = duplicate.ownedBonus + duplicate.equippedBonus;
+    state.gearOwned[gear.rarity] = (state.gearOwned[gear.rarity] || 0) + 1;
+    return false;
+  }
+  gear.ownedBonus = gear.ownedBonus ?? gear.bonus ?? 0;
+  gear.equippedBonus = gear.equippedBonus ?? gear.bonus ?? gear.ownedBonus;
+  gear.bonus = gear.ownedBonus + gear.equippedBonus;
+  gear.refineLevel = gear.refineLevel || 0;
+  state.ownedGear.push(gear);
+  state.gearOwned[gear.rarity] = (state.gearOwned[gear.rarity] || 0) + 1;
+  return true;
+}
 function summonEquipment(count) {
   if (count === 10 && state.equipmentTickets < 10 && state.gold < 1000)
     return toast("Need 10 Equipment Tickets or 1,000 Gold");
@@ -1561,17 +1638,21 @@ function summonEquipment(count) {
       roll >= 34 - levelBonus ? 1 : 0;
     const rarity = rarities[idx];
     const slot = slots[Math.floor(Math.random() * slots.length)];
+    const ownedBonus = Math.round((idx + 1) * 2.5);
     const gear = {
       id: Date.now() + n,
       slot,
       rarity,
       name: `${rarity} ${slot} Relic`,
-      bonus: Math.round((idx + 1) * 2.5),
+      stars: 1,
+      ownedBonus,
+      equippedBonus: Math.max(1, ownedBonus),
+      bonus: ownedBonus,
       bonusType: slot === "Weapon" ? "atk" : slot === "Ring" ? "silver" : "hp",
+      refineLevel: 0,
       equipped: false,
     };
-    state.ownedGear.push(gear);
-    state.gearOwned[rarity] = (state.gearOwned[rarity] || 0) + 1;
+    addOwnedEquipment(gear);
     results.push(gear.name);
   }
 
