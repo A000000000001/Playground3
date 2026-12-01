@@ -932,6 +932,29 @@ button {
     width: 32%;
     background: linear-gradient(90deg, #9c7942, #ebd292)
 }
+.progress-list { display: grid; gap: 8px }
+.progress-card { position: relative; border: 1px solid #49443a; border-radius: 9px; background: linear-gradient(145deg, #27262a, #191a1d); padding: 10px; overflow: hidden }
+.progress-card.is-equipped { border-color: #b9a15f; box-shadow: inset 0 0 18px #d8c17412 }
+.progress-card.is-locked { filter: saturate(.72) }
+.progress-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px }
+.progress-rank { display: block; margin-bottom: 2px; color: #9fa8a0; font-size: 8px; letter-spacing: .08em; text-transform: uppercase }
+.progress-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 8px }
+.progress-metrics div { border: 1px solid #3d3e40; background: #1c1d20; border-radius: 6px; padding: 6px 3px; text-align: center }
+.progress-metrics span { display: block; color: #918f87; font-size: 8px }
+.progress-metrics b { display: block; color: #dfc891; font-size: 10px; margin-top: 3px }
+.progress-traits { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 7px }
+.progress-traits span { flex: 1 1 130px; color: #bbb3a1; background: #202125; border: 1px solid #3a3b3d; border-radius: 5px; padding: 5px 6px; font-size: 8px }
+.method-card { display: grid; grid-template-columns: 54px 1fr; gap: 9px }
+.method-sigil { min-height: 112px; display: grid; place-items: center; border: 1px solid #555245; border-radius: 8px; background: radial-gradient(circle, #71613a55, #17181b 68%) }
+.method-sigil span { font-family: Georgia, serif; font-size: 31px; color: #dec98a }
+.progress-card-body { min-width: 0 }
+.method-passive { display: grid; gap: 3px; margin-top: 8px; border-left: 2px solid #a88d52; background: #1d1e21; border-radius: 4px; padding: 7px }
+.method-passive span { color: #948f82; font-size: 8px; text-transform: uppercase }
+.method-passive b { color: #8dd1c9; font-size: 10px }
+.method-1 .method-sigil { background: radial-gradient(circle, #5b91bb55, #17181b 68%) }
+.method-2 .method-sigil { background: radial-gradient(circle, #72a17e55, #17181b 68%) }
+.method-3 .method-sigil { background: radial-gradient(circle, #a85d7055, #17181b 68%) }
+.method-4 .method-sigil { background: radial-gradient(circle, #c0a45b55, #17181b 68%) }
 
 .gear-grid {
     display: grid;

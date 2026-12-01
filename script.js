@@ -384,9 +384,8 @@ function costs(i) {
   );
 }
 function effectiveTrainingLevel(i) {
-  // Silver training contributes additive base levels.
-  // Gold training contributes only a true multiplicative modifier.
-  return state.training[i] * goldTrainingMultiplier(i);
+  // Kept as the Silver level API. Gold is applied separately as a true multiplier.
+  return state.training[i];
 }
 
 function goldTrainingMultiplier(i) {
@@ -399,18 +398,18 @@ function realmMultiplier() {
 function totalAtk() {
   const methodBonus = { 1: 8, 2: 5, 3: 15, 4: 10 }[state.method] || 0;
   return (
-    (25 + state.realm * 32) *
-    (1 + effectiveTrainingLevel(0) * 0.025) *
+    ((25 + state.realm * 32) + state.training[0] * 5) *
     realmMultiplier() *
+    goldTrainingMultiplier(0) *
     (1 + (gearBonus("atk") + petBonus("atk") + methodBonus) / 100) *
     (1 + state.perks[3] * 0.05)
   );
 }
 function maxHp() {
   return (
-    (120 + state.realm * 140) *
-    (1 + effectiveTrainingLevel(1) * 0.025) *
+    ((120 + state.realm * 140) + state.training[1] * 5) *
     realmMultiplier() *
+    goldTrainingMultiplier(1) *
     (1 +
       (gearBonus("hp") + petBonus("hp") +
         (state.method === 0 ? 2 : 0) +
@@ -440,24 +439,26 @@ function critStats() {
       (sum, p, i) => sum + (state.equippedArts.includes(i) && p === 2 ? 5 : 0),
       0,
     ),
-    baseChance =
-      effectiveTrainingLevel(3) * 0.5 + (state.method === 3 ? 8 : 0) + artCrit,
-    overflow = Math.max(0, baseChance - 100);
+    baseChance = state.training[3] * 0.5 + (state.method === 3 ? 8 : 0) + artCrit;
+  const goldCritChance = state.goldTraining[3] * 2.5;
+  const finalChance = baseChance + goldCritChance;
+  const overflow = Math.max(0, finalChance - 100);
   return {
-    chance: Math.min(100, baseChance),
+    chance: Math.min(100, finalChance),
     damage: 200 + overflow * 0.5,
     overflow,
   };
 }
 function attackInterval() {
-  return Math.max(
-    50,
-    1000 / (1 + effectiveTrainingLevel(2) * 0.01 + (state.method === 1 ? 0.04 : 0)),
-  );
+  const attacksPerSecond =
+    1 + state.training[2] * 0.01 +
+    (state.method === 1 ? 0.04 : 0);
+  return Math.max(50, 1000 / (attacksPerSecond * goldTrainingMultiplier(2)));
 }
 function qiGainPerSecond() {
   return (
-    (2 + effectiveTrainingLevel(4) * 1.8) *
+    (2 + state.training[4] * 1.8) *
+    goldTrainingMultiplier(4) *
     realmMultiplier() *
     (1 + state.cycle * 0.1) *
     (1 + state.perks[0] * 0.05) *
@@ -468,7 +469,7 @@ function cp() {
   return Math.floor(
     totalAtk() * 4 +
       maxHp() * 0.45 +
-      effectiveTrainingLevel(2) * 18 +
+      state.training[2] * 18 +
       critStats().damage * 0.5 +
       state.equippedArts.reduce((s, i) => s + artsData[i][2] * 0.2, 0),
   );
@@ -769,16 +770,17 @@ function trainingHTML() {
   const stats = [["ATK",fmt(totalAtk())],["HP",fmt(maxHp())],["DPS",fmt(totalAtk()*(1000/attackInterval())*.925*(1+(crit.chance/100)*(crit.damage/100-1)))],["CRIT RATE",`${crit.chance.toFixed(1)}%`],["CRIT DMG",`${crit.damage.toFixed(1)}%`],["SPD",`${(1000/attackInterval()).toFixed(2)}x`]];
   const subtabs = `<div class="subtabs"><button class="${state.trainingSub === "SILVER" ? "active" : ""}" onclick="setTrainingSub('SILVER')">SILVER TRAINING</button><button class="${state.trainingSub === "GOLD" ? "active" : ""}" onclick="setTrainingSub('GOLD')">GOLD MULTIPLIER</button></div>`;
   const effectValue = (i, level, gold = false) => {
-    const additiveRates = [2.5, 2.5, 1, 0.5, 1.8];
-    const multiplierRates = [12.5, 12.5, 5, 2.5, 9];
+    const silverGains = [5, 5, 0.01, 0.5, 1.8];
     if (gold) {
       return i === 4
         ? `×${(1 + level * 0.09).toFixed(2)} Qi/s multiplier`
-        : `×${(1 + level * (i === 2 ? 0.05 : i === 3 ? 0.025 : 0.125)).toFixed(2)} ${["ATK", "HP", "speed", "crit"][i]} multiplier`;
+        : `×${(1 + level * (i === 2 ? 0.05 : i === 3 ? 0.025 : 0.125)).toFixed(2)} ${["ATK", "HP", "Attack Speed", "Crit Rate"][i]} multiplier`;
     }
-    return i === 4
-      ? `+${fmt(level * additiveRates[i])} Qi/s`
-      : `+${(level * additiveRates[i]).toFixed(1)}% ${["ATK", "HP", "speed", "crit"][i]}`;
+    if (i === 0) return `+${fmt(level * silverGains[i])} ATK`;
+    if (i === 1) return `+${fmt(level * silverGains[i])} HP`;
+    if (i === 2) return `+${(level * silverGains[i]).toFixed(2)}x Attack Speed`;
+    if (i === 3) return `+${(level * silverGains[i]).toFixed(1)}% Crit Rate`;
+    return `+${fmt(level * silverGains[i])} Qi/s`;
   };
   const silverRows = upgrades
     .map((u, i) => {
@@ -802,24 +804,32 @@ function artsHTML() {
   return tabs + (state.subtab === "METHODS" ? methodListHTML() : artListHTML());
 }
 function artListHTML() {
-  return artsData
+  return `<div class="progress-list art-list">` + artsData
     .map((a, i) => {
       const unlocked = state.unlockedArts.includes(i),
         equipped = state.equippedArts.includes(i),
         master = state.mastery[i],
-        tier = Math.min(8, Math.floor(master / 100));
-      return `<div class="item"><div class="item-top"><span class="item-name">${a[0]}</span><span class="tag">${a[1]} PATH</span></div><div class="item-desc">${a[5]}</div><div class="item-meta"><span>${fmt(a[2])} Power × ${a[3]} hits</span><span>${a[4]}s CD</span><span>~${fmt((a[2] * a[3]) / a[4])} DPS</span></div><div class="item-meta" style="margin-top:4px"><span>✧ Combo: ${a[6]}</span><span id="art-state-${i}">${equipped ? (state.artCooldowns[i] > 0 ? `Ready in ${state.artCooldowns[i].toFixed(1)}s` : "Equipped · Ready") : unlocked ? "Unequipped" : "Locked · " + fmt((1 + i) * 100) + " Gold"}</span></div><div class="item-meta"><span>Perk: ${state.artPerks[i] < 0 ? "Unforged" : ["Keen Edge · +10% power", "Flowing Qi · +20% charge", "Critical Intent · +5% crit"][state.artPerks[i]]}</span></div><div class="mastery"><div class="mastery-head"><span>${tiers[tier]} Mastery</span><span>${Math.floor(master % 100)}/100 · +${(tier + 1) * 5}% power</span></div><div class="tierbar"><i style="width:${master % 100}%"></i></div></div><div class="item-actions"><button class="btn ${equipped ? "secondary" : ""}" onclick="${unlocked ? `equipArt(${i})` : `unlockArt(${i})`}">${unlocked ? (equipped ? "UNEQUIP" : "EQUIP") : "UNLOCK · " + fmt((1 + i) * 100) + " GOLD"}</button><button class="btn secondary" onclick="rerollArt(${i})" ${!unlocked ? "disabled" : ""}>REROLL PERK</button></div></div>`;
+        tier = Math.min(8, Math.floor(master / 100)),
+        progress = master % 100,
+        perk = state.artPerks[i] < 0 ? "Unforged" : ["Keen Edge · +10% power", "Flowing Qi · +20% charge", "Critical Intent · +5% crit"][state.artPerks[i]],
+        rarity = ["Apprentice","Initiate","Master","Grandmaster","Legendary"][Math.min(4, tier)];
+      return `<div class="progress-card art-card ${equipped ? "is-equipped" : ""} ${unlocked ? "" : "is-locked"}"><div class="progress-card-head"><div><span class="progress-rank">${rarity} Art</span><div class="item-name">${a[0]}</div></div><span class="tag">${a[1]} PATH</span></div><div class="item-desc">${a[5]}</div><div class="progress-metrics"><div><span>Power</span><b>${fmt(a[2])}</b></div><div><span>Hits</span><b>${a[3]}</b></div><div><span>Cooldown</span><b>${a[4]}s</b></div><div><span>Est. DPS</span><b>${fmt((a[2] * a[3]) / a[4])}</b></div></div><div class="progress-traits"><span>Combo · ${a[6]}</span><span>Perk · ${perk}</span></div><div class="mastery"><div class="mastery-head"><span>${tiers[tier]} Mastery</span><span>${Math.floor(progress)}/100 · +${(tier + 1) * 5}% power</span></div><div class="tierbar"><i style="width:${progress}%"></i></div></div><div class="item-actions"><button class="btn ${equipped ? "secondary" : ""}" onclick="${unlocked ? `equipArt(${i})` : `unlockArt(${i})`}">${unlocked ? (equipped ? "UNEQUIP" : "EQUIP") : "UNLOCK · " + fmt((1 + i) * 100) + " GOLD"}</button><button class="btn secondary" onclick="rerollArt(${i})" ${!unlocked ? "disabled" : ""}>REROLL PERK</button></div></div>`;
     })
-    .join("");
+    .join("") + `</div>`;
 }
 function methodListHTML() {
-  return methodsData
+  const icons = ["☯", "〰", "▰", "✦", "☀"];
+  return `<div class="progress-list method-list">` + methodsData
     .map((m, i) => {
       const unlocked = state.unlockedMethods.includes(i),
-        active = state.method === i;
-      return `<div class="item"><div class="item-top"><span class="item-name">${m[0]}</span><span class="tag">${m[1]} PATH</span></div><div class="item-desc">${m[4]}</div><div class="item-meta"><span>Passive: ${m[2]}</span><span>Mastery ${tiers[Math.min(8, Math.floor(state.methodMastery[i] / 100))]}</span></div><div class="mastery"><div class="mastery-head"><span>Mastery progress</span><span>${Math.floor(state.methodMastery[i] % 100)}/100</span></div><div class="tierbar"><i style="width:${state.methodMastery[i] % 100}%"></i></div></div><div class="item-actions"><button class="btn ${active ? "secondary" : ""}" onclick="${unlocked ? `equipMethod(${i})` : `unlockMethod(${i})`}">${unlocked ? (active ? "ACTIVE" : "EQUIP") : `UNLOCK · ${fmt([0, 180, 650, 1600, 4200][i])} GOLD`}</button></div></div>`;
+        active = state.method === i,
+        mastery = state.methodMastery[i],
+        tier = Math.min(8, Math.floor(mastery / 100)),
+        progress = mastery % 100,
+        rank = tiers[tier];
+      return `<div class="progress-card method-card method-${i} ${active ? "is-equipped" : ""} ${unlocked ? "" : "is-locked"}"><div class="method-sigil"><span>${icons[i]}</span></div><div class="progress-card-body"><div class="progress-card-head"><div><span class="progress-rank">${m[1]} Method</span><div class="item-name">${m[0]}</div></div><span class="tag">${rank}</span></div><div class="item-desc">${m[4]}</div><div class="method-passive"><span>Distinct Passive</span><b>${m[2]}</b></div><div class="mastery"><div class="mastery-head"><span>Mastery · ${tier + 1} of 9</span><span>${Math.floor(progress)}/100</span></div><div class="tierbar"><i style="width:${progress}%"></i></div></div><div class="item-actions"><button class="btn ${active ? "secondary" : ""}" onclick="${unlocked ? `equipMethod(${i})` : `unlockMethod(${i})`}">${unlocked ? (active ? "ACTIVE" : "EQUIP") : `UNLOCK · ${fmt([0, 180, 650, 1600, 4200][i])} GOLD`}</button></div></div></div>`;
     })
-    .join("");
+    .join("") + `</div>`;
 }
 function setSub(s) {
   state.subtab = s;
