@@ -243,8 +243,6 @@ const state = {
   summonLevel: 1,
   summonExp: 0,
   summonTickets: 3,
-  petTokens: 5,
-
   activePet: null,
   ownedPets: [],
 };
@@ -258,7 +256,6 @@ const guidedQuests = [
   { type: "training", name: "Dedicated Training", goal: 20, scale: 5, description: (goal) => `Buy ${goal} training upgrades` },
   { type: "arts", name: "Martial Practice", goal: 10, scale: 5, description: (goal) => `Cast ${goal} martial arts` },
   { type: "refine", name: "Relic Smith", goal: 3, scale: 1, description: (goal) => `Refine equipment ${goal} times` },
-  { type: "petUpgrades", name: "Spirit Bond", goal: 10, scale: 5, description: (goal) => `Upgrade pets ${goal} times` },
 ];
 function guidedQuestForStep(step) {
   const index = step % guidedQuests.length;
@@ -349,6 +346,14 @@ try {
   }
 } catch (e) {}
 try {
+  const savedPets = JSON.parse(localStorage.getItem("blade-samsara-pets") || "null");
+  if (savedPets) {
+    state.ownedPets = Array.isArray(savedPets.ownedPets) ? savedPets.ownedPets : [];
+    state.activePet = savedPets.activePet === null ? null : Number(savedPets.activePet);
+  }
+  normalizeOwnedPets();
+} catch (e) {}
+try {
   const savedOffline = JSON.parse(localStorage.getItem("blade-samsara-offline") || "null");
   if (savedOffline) {
     state.offlineLevels = Math.max(0, Math.min(12, Number(savedOffline.offlineLevels) || 0));
@@ -397,7 +402,7 @@ function totalAtk() {
     (25 + state.realm * 32) *
     (1 + effectiveTrainingLevel(0) * 0.025) *
     realmMultiplier() *
-    (1 + (gearBonus("atk") + methodBonus) / 100) *
+    (1 + (gearBonus("atk") + petBonus("atk") + methodBonus) / 100) *
     (1 + state.perks[3] * 0.05)
   );
 }
@@ -407,7 +412,7 @@ function maxHp() {
     (1 + effectiveTrainingLevel(1) * 0.025) *
     realmMultiplier() *
     (1 +
-      (gearBonus("hp") +
+      (gearBonus("hp") + petBonus("hp") +
         (state.method === 0 ? 2 : 0) +
         (state.method === 2 ? 12 : 0)) /
         100) *
@@ -501,6 +506,11 @@ function persistAchievements() {
     );
   } catch (e) {}
 }
+function persistPets() {
+  try {
+    localStorage.setItem("blade-samsara-pets", JSON.stringify({ ownedPets: state.ownedPets, activePet: state.activePet }));
+  } catch (e) {}
+}
 function persistOffline() {
   try {
     localStorage.setItem("blade-samsara-offline", JSON.stringify({
@@ -529,7 +539,7 @@ function claimOfflineKarma() {
   render();
   toast(`Claimed ${reward} Karma Points`);
 }
-window.addEventListener("beforeunload", persistOffline);
+window.addEventListener("beforeunload", () => { persistOffline(); persistPets(); });
 function addAchievementProgress(type, amount = 1) {
   state.achievements[type] = (state.achievements[type] || 0) + amount;
   persistAchievements();
@@ -906,13 +916,91 @@ function gearHTML() {
 }
 function setGearSub(s) { state.gearSub = s; render(); }
 const petData = [
-  ["Moss Cub", "🌿", "Silver Fang", "Common"], ["Cloud Koi", "🐟", "Qi Ripple", "Fine"],
-  ["Jade Crane", "🕊️", "Windsong", "Rare"], ["Moon Fox", "🦊", "Moonstep", "Exalted"],
-  ["Thunder Tiger", "🐯", "Storm Claw", "Epic"], ["Astral Phoenix", "🦅", "Solar Rebirth", "Mythic"],
-  ["Void Kirin", "🐉", "Void Pulse", "Divine"], ["Celestial Dragon", "🐲", "Heavenfall", "Celestial"]
+  ["Moss Cub", "🌿", "Silver Fang", "Common", "ATK"], ["Cloud Koi", "🐟", "Qi Ripple", "Fine", "HP"],
+  ["Jade Crane", "🕊️", "Windsong", "Rare", "ATK"], ["Moon Fox", "🦊", "Moonstep", "Exalted", "HP"],
+  ["Thunder Tiger", "🐯", "Storm Claw", "Epic", "ATK"], ["Astral Phoenix", "🦅", "Solar Rebirth", "Mythic", "HP"],
+  ["Void Kirin", "🐉", "Void Pulse", "Divine", "ATK"], ["Celestial Dragon", "🐲", "Heavenfall", "Celestial", "ATK"]
 ];
+const petStarThresholds = [1, 3, 5, 7, 9];
+
+function normalizePet(pet) {
+  const count = Math.max(1, Number(pet.count) || 1);
+  const legacyLevel = Math.max(1, Number(pet.level) || 1);
+  let stars = Number(pet.stars) || 1;
+  if (!pet.stars && pet.level) stars = Math.min(9, legacyLevel);
+  stars = Math.max(1, Math.min(9, stars));
+  for (let s = 4; s >= 1; s--) {
+    if (count >= petStarThresholds[s]) { stars = Math.max(stars, s + 1); break; }
+  }
+  const index = Number(pet.index) || 0;
+  const baseOwned = pet.ownedBonus ?? ((index + 1) * 0.5);
+  const baseDeployed = pet.deployedBonus ?? ((index + 1) * 0.75);
+  return {
+    ...pet,
+    index,
+    count,
+    stars,
+    ownedBonus: baseOwned,
+    ownedEffect: pet.ownedEffect || `${petData[index]?.[4] || "ATK"} +${baseOwned.toFixed(1)}%`,
+    deployedBonus: baseDeployed,
+    deployedEffect: pet.deployedEffect || `${petData[index]?.[4] || "ATK"} +${baseDeployed.toFixed(1)}%`,
+  };
+}
+function petStarsFromCount(count) {
+  if (count >= 9) return 9;
+  if (count >= 7) return 7;
+  if (count >= 5) return 5;
+  if (count >= 3) return 3;
+  return 1;
+}
+function petStarDisplay(stars) {
+  return `${"★".repeat(Math.min(9, stars))}`;
+}
+function petBonusValue(pet, deployed = false) {
+  const stars = pet ? pet.stars || 1 : 1;
+  const base = deployed ? (pet.deployedBonus || 0) : (pet.ownedBonus || 0);
+  return base * (1 + (stars - 1) * 0.35);
+}
+function petBonus(key) {
+  const owned = state.ownedPets.reduce((sum, pet) => {
+    const effectKey = pet.ownedEffect?.startsWith("HP") ? "hp" : pet.ownedEffect?.startsWith("ATK") ? "atk" : "atk";
+    return sum + (effectKey === key ? petBonusValue(pet, false) : 0);
+  }, 0);
+  const deployed = state.activePet !== null
+    ? state.ownedPets.find(p => p.index === state.activePet)
+    : null;
+  if (!deployed) return owned;
+  const effectKey = deployed.deployedEffect?.startsWith("HP") ? "hp" : "atk";
+  return owned + (effectKey === key ? petBonusValue(deployed, true) : 0);
+}
+function normalizeOwnedPets() {
+  if (!Array.isArray(state.ownedPets)) state.ownedPets = [];
+  state.ownedPets = state.ownedPets.map(normalizePet);
+}
 function petsHTML() {
-  return `<div class="item-top" style="margin-bottom:8px"><span class="item-name">Active Spirit Pet</span><button class="btn" onclick="autoEquipPet()">AUTO-EQUIP</button></div>${petData.map((p, i) => {const owned = state.ownedPets.find(x => x.index === i);return `<div class="item"><div class="item-top"><span class="item-name">${p[1]} ${p[0]}</span><span class="tag">${p[3]} · Lv.${owned ? owned.level : 0}</span></div><div class="item-desc">Ability: ${p[2]} · +${(i + 1) * 3}% ATK and battle animation.</div><div class="item-meta"><span>${owned ? `${owned.count} owned · ${owned.stars}★` : "Not owned"}</span><span>${state.activePet === i ? "ACTIVE" : "Equipped in arena"}</span></div><div class="item-actions"><button class="btn" onclick="equipPet(${i})" ${owned ? "" : "disabled"}>${state.activePet === i ? "ACTIVE" : "EQUIP"}</button><button class="btn secondary" onclick="upgradePet(${i})" ${owned && state.petTokens > 0 ? "" : "disabled"}>UPGRADE · 1 TOKEN</button></div></div>`}).join("")}<div class="card"><div class="card-title">Pet Resources</div><div class="item-meta"><span>Pet Tokens: ${fmt(state.petTokens)}</span><span>Owned Pets: ${state.ownedPets.length}</span></div></div>`;
+  normalizeOwnedPets();
+  return `<div class="item-top pet-heading"><span class="item-name">Active Spirit Pet</span><button class="btn" onclick="autoEquipPet()">AUTO-EQUIP</button></div><div class="pet-grid">${petData.map((p, i) => {
+    const owned = state.ownedPets.find(x => x.index === i);
+    const stars = owned ? owned.stars : 0;
+    const rarityClass = p[3].toLowerCase();
+    const active = state.activePet === i;
+    const ownedBonus = owned ? petBonusValue(owned, false) : 0;
+    const deployedBonus = owned ? petBonusValue(owned, true) : 0;
+    const effectKey = p[4];
+    return `<article class="pet-card pet-${rarityClass} ${active ? "deployed" : ""} ${owned ? "" : "locked"}">
+      <div class="pet-card-head"><span class="pet-rarity">${p[3]}</span><span class="pet-deploy-state">${active ? "DEPLOYED" : owned ? "AVAILABLE" : "LOCKED"}</span></div>
+      <div class="pet-portrait" aria-label="${p[0]}"><span>${p[1]}</span></div>
+      <div class="pet-name">${p[0]}</div>
+      <div class="pet-stars">${owned ? petStarDisplay(stars) : "☆"}</div>
+      <div class="pet-ability">${p[2]}</div>
+      <div class="pet-count">${owned ? `${owned.count} owned` : "Not owned"}</div>
+      <div class="pet-effects">
+        <div><span>Owned Effect</span><b>${owned ? `${effectKey} +${ownedBonus.toFixed(1)}%` : "—"}</b></div>
+        <div><span>Deployed Effect</span><b>${owned ? `${effectKey} +${deployedBonus.toFixed(1)}%` : "—"}</b></div>
+      </div>
+      <div class="item-actions"><button class="btn" onclick="equipPet(${i})" ${owned ? "" : "disabled"}>${active ? "DEPLOYED" : "DEPLOY"}</button>${active ? `<button class="btn secondary" onclick="equipPet(-1)">REMOVE</button>` : ""}</div>
+    </article>`;
+  }).join("")}</div><div class="card"><div class="card-title">Pet Resources</div><div class="item-meta"><span>Pet Tickets: ${fmt(state.petTickets)}</span><span>Owned Pets: ${state.ownedPets.length}</span></div></div>`;
 }
 function gainSummonExp() {
   state.summonExp++;
@@ -1213,7 +1301,7 @@ function finishDungeon(win) {
     const tier = trial.tier;
     if (trial.dungeon === 0) state.silver += 2000 * Math.pow(2, tier - 1);
     if (trial.dungeon === 1) state.gold += 150 * Math.pow(1.35, tier - 1);
-    if (trial.dungeon === 2) state.petTokens += 3 + tier;
+    if (trial.dungeon === 2) state.petTickets += 3 + tier;
     if (trial.dungeon === 3) { state.summonTickets += 2 + Math.floor(tier / 3); state.refineShards += 5 + tier; }
     toast("Dungeon victory · resources awarded");
   } else toast("Dungeon ended · normal combat restored");
@@ -1568,10 +1656,7 @@ function summon(count) {
     const rarity = rarities[idx];
     if (Math.random() < 0.38) {
       const petIndex = Math.min(petData.length - 1, idx + (Math.random() < 0.25 ? 1 : 0));
-      let pet = state.ownedPets.find(p => p.index === petIndex);
-      if (!pet) { pet = { index: petIndex, count: 0, stars: 1, level: 1 }; state.ownedPets.push(pet); }
-      pet.count++; pet.stars = Math.min(4, 1 + Math.floor(pet.count / 3));
-      addGuidedProgress("pets");
+      addOwnedPet(petIndex);
       results.push(petData[petIndex][0]);
     } else {
       const slots = ["Weapon", "Head", "Body", "Cape", "Aura", "Ring"];
@@ -1585,9 +1670,31 @@ function summon(count) {
   }
   render(); toast(count === 1 ? `Summoned ${results[0]}` : `Summon ×${count} complete · ${results.length} items`);
 }
-function equipPet(index) { const pet = state.ownedPets.find(p => p.index === index); if (!pet) return toast("Spirit Pet not owned"); state.activePet = index; render(); toast(`${petData[index][0]} is now fighting beside you`); }
-function upgradePet(index) { const pet = state.ownedPets.find(p => p.index === index); if (!pet || state.petTokens < 1) return; state.petTokens--; pet.level++; addGuidedProgress("petUpgrades"); render(); toast(`${petData[index][0]} upgraded to Lv.${pet.level}`); }
+function equipPet(index) {
+  if (index === -1) { state.activePet = null; persistPets(); render(); toast("Spirit Pet removed"); return; }
+  const pet = state.ownedPets.find(p => p.index === index);
+  if (!pet) return toast("Spirit Pet not owned");
+  state.activePet = index;
+  persistPets(); render(); toast(`${petData[index][0]} is now fighting beside you`);
+}
+function upgradePet(index) { return equipPet(index); }
 function autoEquipPet() { if (!state.ownedPets.length) return toast("No Spirit Pets owned"); const pet = state.ownedPets.sort((a, b) => b.index - a.index || b.stars - a.stars)[0]; state.activePet = pet.index; render(); toast(`${petData[pet.index][0]} auto-equipped`); }
+function addOwnedPet(index) {
+  normalizeOwnedPets();
+  let pet = state.ownedPets.find(p => p.index === index);
+  if (!pet) {
+    pet = normalizePet({ index, count: 0, stars: 1, ownedBonus: (index + 1) * 0.5, deployedBonus: (index + 1) * 0.75 });
+    state.ownedPets.push(pet);
+  }
+  pet.count++;
+  pet.stars = petStarsFromCount(pet.count);
+  const effectKey = petData[index]?.[4] || "ATK";
+  pet.ownedEffect = `${effectKey} +${petBonusValue(pet, false).toFixed(1)}%`;
+  pet.deployedEffect = `${effectKey} +${petBonusValue(pet, true).toFixed(1)}%`;
+  addGuidedProgress("pets");
+  persistPets();
+  return pet;
+}
 function addOwnedEquipment(gear) {
   const duplicate = state.ownedGear.find(g =>
     g.slot === gear.slot && g.rarity === gear.rarity && g.name === gear.name
@@ -1674,13 +1781,7 @@ function summonPets(count) {
   for (let n = 0; n < count; n++) {
     gainSummonExp();
     const petIndex = Math.floor(Math.random() * petData.length);
-    let pet = state.ownedPets.find((owned) => owned.index === petIndex);
-    if (!pet) {
-      pet = { index: petIndex, count: 0, stars: 1, level: 1 };
-      state.ownedPets.push(pet);
-    }
-    pet.count++;
-    pet.stars = Math.min(4, 1 + Math.floor(pet.count / 3));
+    addOwnedPet(petIndex);
     results.push(petData[petIndex][0]);
   }
 
