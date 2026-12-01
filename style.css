@@ -1197,6 +1197,30 @@ button {
     opacity: 1
 }
 
+.pet-heading { margin-bottom: 8px }
+.pet-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+.pet-card { position: relative; min-width: 0; padding: 9px; border: 1px solid #403d38; border-radius: 9px; background: linear-gradient(155deg, #292a2d, #1b1c20); overflow: hidden }
+.pet-card.deployed { border-color: #d2b56e; box-shadow: 0 0 12px #d4b86b22 }
+.pet-card.locked { filter: saturate(.55); opacity: .72 }
+.pet-card-head { display: flex; justify-content: space-between; gap: 5px; align-items: center }
+.pet-rarity { color: #d7c49a; font-size: 8px; letter-spacing: .08em; text-transform: uppercase }
+.pet-deploy-state { font-size: 7px; color: #aeb7ad; border: 1px solid #55584f; border-radius: 10px; padding: 2px 5px }
+.pet-portrait { height: 72px; margin: 6px 0 4px; display: grid; place-items: center; border: 1px solid #4b483f; border-radius: 7px; background: radial-gradient(circle, #67705a55, #18191c 70%) }
+.pet-portrait span { font-size: 42px; filter: drop-shadow(0 5px 7px #000) }
+.pet-name { font-family: Georgia, serif; font-size: 13px; color: #f0dfb4; text-align: center }
+.pet-stars { min-height: 16px; color: #eac46f; text-align: center; font-size: 10px; letter-spacing: 1px }
+.pet-ability { font-size: 9px; color: #aaa49b; text-align: center }
+.pet-count { margin-top: 3px; font-size: 8px; color: #bdb197; text-align: center }
+.pet-effects { display: grid; gap: 4px; margin-top: 7px }
+.pet-effects div { display: flex; justify-content: space-between; gap: 5px; padding: 5px; border-radius: 4px; background: #17181b; border: 1px solid #34353a }
+.pet-effects span { color: #96938c; font-size: 8px }
+.pet-effects b { color: #7dd1cc; font-size: 9px }
+.pet-card .item-actions .btn { flex: 1 }
+.pet-common { --pet-accent: #aab09e } .pet-fine { --pet-accent: #77b9a3 } .pet-rare { --pet-accent: #77a8d7 }
+.pet-exalted { --pet-accent: #c89bd9 } .pet-epic { --pet-accent: #b58ad7 } .pet-mythic { --pet-accent: #d99b73 }
+.pet-divine { --pet-accent: #75cfc9 } .pet-celestial { --pet-accent: #edcf79 }
+.pet-card { border-top-color: var(--pet-accent) }
+
 .empty {
     padding: 20px;
     text-align: center;
