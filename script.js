@@ -370,7 +370,14 @@ function costs(i) {
   );
 }
 function effectiveTrainingLevel(i) {
-  return state.training[i] + state.goldTraining[i] * 5;
+  // Silver training adds flat levels (base value). Gold training is the
+  // separate multiplicative layer applied to the same training stat.
+  return (state.training[i] + state.goldTraining[i] * 5) * goldTrainingMultiplier(i);
+}
+
+function goldTrainingMultiplier(i) {
+  const lv = state.goldTraining[i] || 0;
+  return 1 + lv * ({ 0: 0.125, 1: 0.125, 2: 0.05, 3: 0.025, 4: 0.09 }[i] || 0);
 }
 function realmMultiplier() {
   return Math.pow(2, state.realm);
@@ -704,12 +711,16 @@ function trainingHTML() {
   const stats = [["ATK",fmt(totalAtk())],["HP",fmt(maxHp())],["DPS",fmt(totalAtk()*(1000/attackInterval())*.925*(1+(crit.chance/100)*(crit.damage/100-1)))],["CRIT RATE",`${crit.chance.toFixed(1)}%`],["CRIT DMG",`${crit.damage.toFixed(1)}%`],["SPD",`${(1000/attackInterval()).toFixed(2)}x`]];
   const subtabs = `<div class="subtabs"><button class="${state.trainingSub === "SILVER" ? "active" : ""}" onclick="setTrainingSub('SILVER')">SILVER TRAINING</button><button class="${state.trainingSub === "GOLD" ? "active" : ""}" onclick="setTrainingSub('GOLD')">GOLD MULTIPLIER</button></div>`;
   const effectValue = (i, level, gold = false) => {
-    const rates = gold
-      ? [12.5, 12.5, 5, 2.5, 9]
-      : [2.5, 2.5, 1, 0.5, 1.8];
+    const additiveRates = [2.5, 2.5, 1, 0.5, 1.8];
+    const multiplierRates = [12.5, 12.5, 5, 2.5, 9];
+    if (gold) {
+      return i === 4
+        ? `×${(1 + level * 0.09).toFixed(2)} Qi/s multiplier`
+        : `×${(1 + level * (i === 2 ? 0.05 : i === 3 ? 0.025 : 0.125)).toFixed(2)} ${["ATK", "HP", "speed", "crit"][i]} multiplier`;
+    }
     return i === 4
-      ? `+${fmt(level * rates[i])} Qi/s`
-      : `+${(level * rates[i]).toFixed(1)}% ${["ATK", "HP", "speed", "crit"][i]}`;
+      ? `+${fmt(level * additiveRates[i])} Qi/s`
+      : `+${(level * additiveRates[i]).toFixed(1)}% ${["ATK", "HP", "speed", "crit"][i]}`;
   };
   const silverRows = upgrades
     .map((u, i) => {
@@ -721,7 +732,7 @@ function trainingHTML() {
     .map((u, i) => {
       const lv = state.goldTraining[i];
       const cost = Math.floor(100 * Math.pow(1.22, lv));
-      return `<div class="card upgrade"><div><div class="name">Gold ${u[0]} <span class="muted">Lv. ${lv}</span></div><div class="effect">${effectValue(i, lv, true)} → <span class="gold">${effectValue(i, lv + 1, true)}</span></div><div class="milestone">Each Gold level gives 5× the Silver effect (${effectValue(i, 5)}).</div></div><button class="cost" onclick="buyGoldUpgrade(${i})" ${state.gold < cost ? "disabled" : ""}>${fmt(cost)} Gold</button></div>`;
+      return `<div class="card upgrade"><div><div class="name">Gold ${u[0]} <span class="muted">Lv. ${lv}</span></div><div class="effect">${effectValue(i, lv, true)} → <span class="gold">${effectValue(i, lv + 1, true)}</span></div><div class="milestone">Gold increases the training multiplier; Silver training remains additive.</div></div><button class="cost" onclick="buyGoldUpgrade(${i})" ${state.gold < cost ? "disabled" : ""}>${fmt(cost)} Gold</button></div>`;
     })
     .join("");
   return `<div class="stats">${stats.map(s=>`<div class="stat"><b>${s[1]}</b><small>${s[0]}</small></div>`).join("")}</div>${subtabs}${state.trainingSub === "SILVER" ? silverRows : goldRows}`;
@@ -824,7 +835,23 @@ function gearHTML() {
   if (state.gearSub === "PETS") return subtabs + petsHTML();
   if (state.gearSub === "SUMMON") return subtabs + summonHTML();
   const slots = ["Weapon","Head","Body","Cape","Aura","Ring"];
-  return subtabs + `<div class="item-top" style="margin-bottom:8px"><span class="item-name">Equipped Relics</span></div><div class="gear-grid">${slots.map(s=>{const g=state.gear[s];return `<div class="item gear-slot gear-${s.toLowerCase()}"><div class="item-top"><span class="item-name">${s}</span><span class="tag">${g ? g.rarity : "EMPTY"}</span></div><div class="item-desc">${g ? `${g.name} · +${g.bonus}${g.bonusType === "atk" ? "% ATK" : g.bonusType === "hp" ? "% HP" : "% Silver"}` : "No relic equipped"}</div>${g ? `<button class="btn secondary" onclick="refineGear('${s}')">REFINE · ${state.refineShards} SHARDS</button>` : ""}</div>`}).join("")}</div><div class="item"><div class="item-top"><span class="item-name">Relic Collection</span><button class="btn" onclick="autoEquip()">AUTO-EQUIP BEST</button></div><div class="gear-matrix">${rarityNames.map(r=>`<button class="rarity ${state.selectedRarity===r?"selected":""}" onclick="selectRarity('${r}')"><span class="r-${r.toLowerCase()}">${r}</span><b>★${Math.min(4,1+Math.floor((state.gearOwned[r]||0)/3))}</b>${state.gearOwned[r]||0} owned</button>`).join("")}</div></div><div class="card"><div class="card-title">Owned Passive Bonuses</div><div class="item-meta"><span>ATK +${gearBonus("atk")}%</span><span>HP +${gearBonus("hp")}%</span><span>Silver +${gearBonus("silver")}%</span><span>Refine Shards: ${state.refineShards}</span></div></div>`;
+  const equippedStrip = slots.map(s=>{const g=state.gear[s];return `<div class="item gear-slot gear-${s.toLowerCase()}"><div class="item-top"><span class="item-name">${s}</span><span class="tag">${g ? g.rarity : "EMPTY"}</span></div><div class="item-desc">${g ? `${g.name} · +${g.bonus}${g.bonusType === "atk" ? "% ATK" : g.bonusType === "hp" ? "% HP" : "% Silver"}` : "No relic equipped"}</div>${g ? `<button class="btn secondary" onclick="refineGear('${s}')">REFINE · ${state.refineShards} SHARDS</button>` : ""}</div>`}).join("");
+  const owned = state.ownedGear
+    .filter(g => state.selectedRarity === "All" || g.rarity === state.selectedRarity)
+    .sort((a,b) => rarityRank(b.rarity)-rarityRank(a.rarity) || b.bonus-a.bonus);
+  const collection = owned.length ? owned.map(g => {
+    const stars = "★".repeat(Math.max(1, rarityRank(g.rarity)+1));
+    const bonusLabel = g.bonusType === "atk" ? `ATK +${g.bonus}%` : g.bonusType === "hp" ? `HP +${g.bonus}%` : `Silver +${g.bonus}%`;
+    return `<div class="owned-gear-card gear-${g.slot.toLowerCase()} ${g.equipped ? "equipped" : ""}"><div class="owned-gear-stars">${stars}</div><div class="owned-gear-name">${g.name}</div><div class="owned-gear-bonus">${bonusLabel}</div><button class="owned-gear-action ${g.equipped ? "remove" : ""}" onclick="${g.equipped ? `unequipGear('${g.slot}')` : `equipOwnedGear('${g.id}')`} ">${g.equipped ? "REMOVE" : "EQUIP"}</button></div>`;
+  }).join("") : `<div class="empty-gear">No equipment in this rarity</div>`;
+  const allSelected = state.selectedRarity === "All" ? "selected" : "";
+  const allFilter = `<button class="rarity ${allSelected}" onclick="selectRarity('All')"><span>All</span><b>★</b>${state.ownedGear.length} owned</button>`;
+  const rarityFilters = rarityNames.map(r => {
+    const selected = state.selectedRarity === r ? "selected" : "";
+    return `<button class="rarity ${selected}" onclick="selectRarity('${r}')"><span class="r-${r.toLowerCase()}">${r}</span><b>★${Math.min(4,1+Math.floor((state.gearOwned[r]||0)/3))}</b>${state.gearOwned[r]||0} owned</button>`;
+  }).join("");
+  const matrix = allFilter + rarityFilters;
+  return subtabs + `<div class="gear-owned-effects"><div class="gear-owned-title">Gear Owned Effects <span>ⓘ</span></div><div class="gear-owned-stats"><div>ATK <b>${gearBonus("atk")}%</b></div><div>HP <b>${gearBonus("hp")}%</b></div><div>Silver <b>${gearBonus("silver")}%</b></div></div></div><div class="item-top equipped-heading"><span class="item-name">Equipped Relics</span><button class="btn" onclick="autoEquip()">AUTO-EQUIP BEST</button></div><div class="gear-grid">${equippedStrip}</div><div class="item"><div class="item-top"><span class="item-name">Relic Collection</span><span class="tag">${owned.length} SHOWN</span></div><div class="gear-matrix">${matrix}</div><div class="owned-gear-grid">${collection}</div></div><div class="card"><div class="card-title">Equipment Resources</div><div class="item-meta"><span>Refine Shards: ${state.refineShards}</span><span>Owned Relics: ${state.ownedGear.length}</span></div></div>`;
 }
 function setGearSub(s) { state.gearSub = s; render(); }
 const petData = [
@@ -900,6 +927,22 @@ function autoEquip() {
   ["Weapon", "Head", "Body", "Cape", "Aura", "Ring"].forEach(equipBestSlot);
   render();
   toast("Best relics equipped");
+}
+function equipOwnedGear(id) {
+  const g = state.ownedGear.find(item => String(item.id) === String(id));
+  if (!g) return;
+  state.ownedGear.forEach(item => { if (item.slot === g.slot) item.equipped = false; });
+  g.equipped = true;
+  state.gear[g.slot] = g;
+  render();
+  toast(`${g.name} equipped`);
+}
+function unequipGear(slot) {
+  const g = state.gear[slot];
+  if (g) g.equipped = false;
+  state.gear[slot] = null;
+  render();
+  toast(`${slot} relic removed`);
 }
 function refineGear(slot) {
   const g = state.gear[slot];
