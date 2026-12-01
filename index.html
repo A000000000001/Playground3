@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101114">
+    <link rel="icon" href="data:,">
+    <title>Blade of Samsara</title>
+    <link rel="stylesheet" href="style.css?v=12">
+    <script src="script.js?v=14" defer></script>
+</head>
+
+<body>
+    <div id="app">
+        <section class="arena" id="arena">
+            <div class="sky"></div>
+            <div class="moon"></div>
+            <div class="mountain back"></div>
+            <div class="mountain"></div>
+            <div class="ground"></div>
+            <div class="hud">
+                <div class="topline">
+                    <div class="brand">BLADE OF SAMSARA<small>THE IMMORTAL PATH</small></div>
+                    <div class="realm-pill" id="realmBadge">INITIATE · EARLY</div>
+                    <div class="top-actions"><button class="mini-btn" onclick="openDaily()">QUESTS</button><button
+                            class="mini-btn" onclick="openTrials()">TRIALS</button></div>
+                </div>
+                <div class="resource-row">
+                    <div class="resource"><label>Spirit Qi</label><b id="qi">0</b></div>
+                    <div class="resource"><label>Silver</label><b id="silver">0</b></div>
+                    <div class="resource"><label>Gold</label><b id="gold">0</b></div>
+                    <div class="resource"><label>CP</label><b id="cp">0</b></div>
+                </div>
+                <div class="stage-line"><span class="stage-text" id="stage">ZONE 1 · STAGE 1</span><span
+                        class="stage-text" id="combatState">AUTO-BATTLE</span></div>
+            </div>
+            <div class="combat-area">
+                <div class="hero-label">CULTIVATOR
+                    <div class="hero-hp"><i id="heroHp"></i></div>
+                </div>
+                <div class="enemy-label"><span id="enemyName">Ashen Wolf</span>
+                    <div class="enemy-hp"><i id="enemyHp"></i></div>
+                </div>
+            </div>
+            <div class="fighter hero" id="hero">
+                <div class="aura"></div>
+                <div class="cape"></div>
+                <div class="body"></div>
+                <div class="head"></div>
+                <div class="hair"></div>
+                <div class="weapon"></div>
+            </div>
+            <div class="pet-companion" id="petCompanion"><span id="petIcon">🌿</span><small id="petName"></small></div>
+            <div class="fighter enemy" id="enemy">
+                <div class="aura"></div>
+                <div class="body"></div>
+                <div class="head"></div>
+                <div class="hair"></div>
+                <div class="weapon"></div>
+            </div>
+            <div class="banner" id="banner">SOVEREIGN COMBO</div>
+            <div class="combat-message" id="combatMessage" role="status" aria-live="polite"></div>
+            <div class="slash" id="slash"></div>
+            <div class="arena-bottom">
+                <div>
+                    <button class="fight-boss" id="fightBoss" onclick="fightBoss()">⚔ FIGHT BOSS · STAGE 50</button>
+                    <div class="boss-clock hidden" id="bossClock">29.4s</div>
+                </div>
+                <div class="ultimate-wrap">
+                    <button class="auto" id="battleBtn" onclick="toggleBattle()">BATTLE: ON</button>
+                    <button class="auto" id="autoBtn" onclick="toggleAuto()">AUTO: ON</button>
+                    <div class="ultimate" id="ultimate" onclick="castUltimate()"><span>✦</span></div>
+                </div>
+            </div>
+        </section>
+        <section class="bottom">
+            <header class="panel-head">
+                <div>
+                    <div class="panel-title" id="panelTitle">Training Hall</div>
+                    <div class="panel-sub" id="panelSub">Refine your body. Temper your will.</div>
+                </div>
+                <div class="muted" id="panelRight">PATH OF THE SWORD</div>
+            </header>
+            <main class="tab-content" id="content"></main>
+            <nav class="nav"><button class="active" data-tab="Training"><span
+                        class="icon">⚔</span>Training</button><button data-tab="Arts"><span
+                        class="icon">✧</span>Arts</button><button data-tab="Gear"><span
+                        class="icon">◈</span>Gear</button><button data-tab="Realm"><span
+                        class="icon">☯</span>Cultivation</button><button data-tab="Cycle"><span
+                        class="icon">⟳</span>Cycle</button></nav>
+            <div class="cycle-line"><span>CYCLE <b id="cycleCount">0</b></span><span>RESONANCE <b
+                        id="resonance">×1.00</b></span><span>KARMA <b id="karma">0</b> ✦</span></div>
+        </section>
+        <div class="modal-back" id="modalBack" onclick="if(event.target===this)closeModal()">
+            <div class="modal" id="modal"></div>
+        </div>
+        <div class="toast" id="toast"></div>
+    </div>
+</body>
+
+</html>
