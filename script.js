@@ -194,6 +194,7 @@ const state = {
   enemySerial: 0,
   heroHp: 100,
   charge: 0,
+  petSkillCooldown: 0,
   auto: true,
   battleActive: true,
   cycle: 0,
@@ -620,6 +621,10 @@ function updateHud() {
   if (state.activePet !== null && typeof petData !== "undefined" && petData[state.activePet]) {
     $("petIcon").textContent = petData[state.activePet][1];
     $("petName").textContent = petData[state.activePet][0];
+    $("petSkillName").textContent = `${petData[state.activePet][2]} Skill`;
+    $("petSkillStatus").textContent = state.petSkillCooldown > 0
+      ? `Ready in ${state.petSkillCooldown.toFixed(1)}s`
+      : "Skill · READY";
     $("petCompanion").classList.add("visible");
   } else $("petCompanion").classList.remove("visible");
   document.querySelectorAll('[id^="art-state-"]').forEach((el) => {
@@ -948,6 +953,16 @@ const petData = [
   ["Void Kirin", "🐉", "Void Pulse", "Divine", "ATK"], ["Celestial Dragon", "🐲", "Heavenfall", "Celestial", "ATK"]
 ];
 const petStarThresholds = [1, 3, 5, 7, 9];
+const petSkillStats = [
+  { multiplier: 1.55, cooldown: 5, heal: 0 },
+  { multiplier: 1.2, cooldown: 5.5, heal: 0.06 },
+  { multiplier: 1.45, cooldown: 4.5, heal: 0 },
+  { multiplier: 1.25, cooldown: 5, heal: 0.08 },
+  { multiplier: 1.8, cooldown: 6, heal: 0 },
+  { multiplier: 1.35, cooldown: 6.5, heal: 0.12 },
+  { multiplier: 2, cooldown: 7, heal: 0 },
+  { multiplier: 2.4, cooldown: 8, heal: 0 },
+];
 
 function normalizePet(pet) {
   const count = Math.max(1, Number(pet.count) || 1);
@@ -1423,6 +1438,33 @@ function attack() {
   hitFloat((crit ? "CRIT! " : "") + fmt(dmg), crit);
   if (state.enemyHp <= 0) enemyDefeated();
 }
+function castPetSkill() {
+  const pet = state.ownedPets.find((owned) => owned.index === state.activePet);
+  if (!state.battleActive || !pet || state.petSkillCooldown > 0) return;
+  const target = state.enemySerial;
+  const skill = petSkillStats[pet.index] || petSkillStats[0];
+  const starBonus = 1 + ((pet.stars || 1) - 1) * 0.12;
+  const crit = Math.random() < critStats().chance / 100;
+  const damage = totalAtk() * skill.multiplier * starBonus *
+    (crit ? critStats().damage / 100 : 1);
+  state.enemyHp -= damage;
+  state.petSkillCooldown = skill.cooldown;
+
+  const companion = $("petCompanion");
+  companion.classList.remove("skill-cast");
+  void companion.offsetWidth;
+  companion.classList.add("skill-cast");
+  setTimeout(() => companion.classList.remove("skill-cast"), 500);
+
+  const healing = Math.min(maxHp() - state.heroHp, maxHp() * skill.heal);
+  if (healing > 0) {
+    state.heroHp += healing;
+    hitFloat("+" + fmt(healing), false, "player");
+  }
+  hitFloat(`${petData[pet.index][2]} · ${fmt(damage)}`, crit);
+  showCombatMessage(`${petData[pet.index][0]} used ${petData[pet.index][2]}!`);
+  if (state.enemySerial === target && state.enemyHp <= 0) enemyDefeated();
+}
 function castArt(i) {
   if (
     !state.battleActive ||
@@ -1665,6 +1707,11 @@ setInterval(() => {
     }
   }
   state.artCooldowns = state.artCooldowns.map((cd) => Math.max(0, cd - dt));
+  const deployedPet = state.activePet !== null && state.ownedPets.some((pet) => pet.index === state.activePet);
+  if (deployedPet) {
+    state.petSkillCooldown = Math.max(0, state.petSkillCooldown - dt);
+    if (state.petSkillCooldown <= 0) castPetSkill();
+  } else state.petSkillCooldown = 0;
   state.qi += qiGainPerSecond() * dt;
   if (state.auto && state.charge >= 100 && Math.random() < 0.14) castUltimate();
   if (state.enemySerial === target) {
@@ -1744,14 +1791,19 @@ function summon(count) {
   render(); toast(count === 1 ? `Summoned ${results[0]}` : `Summon ×${count} complete · ${results.length} items`);
 }
 function equipPet(index) {
-  if (index === -1) { state.activePet = null; persistPets(); render(); toast("Spirit Pet removed"); return; }
+  if (index === -1) {
+    state.activePet = null;
+    state.petSkillCooldown = 0;
+    persistPets(); render(); toast("Spirit Pet removed"); return;
+  }
   const pet = state.ownedPets.find(p => p.index === index);
   if (!pet) return toast("Spirit Pet not owned");
   state.activePet = index;
+  state.petSkillCooldown = 0;
   persistPets(); render(); toast(`${petData[index][0]} is now fighting beside you`);
 }
 function upgradePet(index) { return equipPet(index); }
-function autoEquipPet() { if (!state.ownedPets.length) return toast("No Spirit Pets owned"); const pet = state.ownedPets.sort((a, b) => b.index - a.index || b.stars - a.stars)[0]; state.activePet = pet.index; render(); toast(`${petData[pet.index][0]} auto-equipped`); }
+function autoEquipPet() { if (!state.ownedPets.length) return toast("No Spirit Pets owned"); const pet = state.ownedPets.sort((a, b) => b.index - a.index || b.stars - a.stars)[0]; state.activePet = pet.index; state.petSkillCooldown = 0; render(); toast(`${petData[pet.index][0]} auto-equipped`); }
 function addOwnedPet(index) {
   normalizeOwnedPets();
   let pet = state.ownedPets.find(p => p.index === index);
