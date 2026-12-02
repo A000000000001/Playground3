@@ -482,16 +482,16 @@ function meridianBonus(index, amount) {
   return 1 + amount * (state.meridianSparks[index] ? 2 : 1);
 }
 function realmBreakthroughRequirement(realm = state.realm) {
-  return Math.floor(350 * Math.pow(2.15, realm));
+  return Math.floor(350 * Math.pow(3.5, realm));
 }
 function realmStageRequirementLog10(realm = state.realm, tier = state.tier) {
   const progressionStep = realm >= realms.length ? state.realm14Increments : tier;
-  return Math.log10(realmBreakthroughRequirement(realm)) + progressionStep * Math.log10(1.5);
+  return Math.log10(realmBreakthroughRequirement(realm)) + progressionStep * Math.log10(2.25);
 }
 function realmStageRequirement(realm = state.realm, tier = state.tier) {
   const progressionStep = realm >= realms.length ? state.realm14Increments : tier;
   const baseRequirement = realmBreakthroughRequirement(realm);
-  const multiplier = Math.pow(1.5, progressionStep);
+  const multiplier = Math.pow(2.25, progressionStep);
   const requirement = baseRequirement * multiplier;
   return Number.isFinite(requirement) ? Math.floor(requirement) : Infinity;
 }
@@ -1321,14 +1321,14 @@ function realmHTML() {
       : `Every stage costs Qi; Peak also requires clearing Zone ${requiredClearedZone()}.`;
   const meridianNames = ["Governor", "Conception", "Thrusting", "Belt", "Yang Heel", "Yin Heel", "Yang Link", "Yin Link"];
   const meridianEffects = ["Boss damage +10%", "Attack and skill cooldown speed +10%", "Critical damage +12%", "Spirit Qi gain +15%", "Pet skill power +12%", "Sovereign Combo damage +15%", "Maximum HP +12%", "Attack power +12%"];
-  const meridianCosts = [100, 250, 600, 1500, 4000, 10000, 25000, 60000];
   const meridianHTML = `<div class="card"><div class="card-title">8-Meridian Chart</div><div class="item-desc">Open meridians in order. Unlocks and Karma Spark boosts persist across Reincarnation Cycles. Each Spark boost is optional and doubles that Meridian's passive.</div>${meridianNames.map((name, i) => {
     const previousOpen = i === 0 || state.meridians[i - 1] === 1;
     const open = state.meridians[i] === 1;
     const sparked = state.meridianSparks[i] === 1;
-    const cost = meridianCosts[i];
+    const cost = meridianOpenCost(i);
+    const sparkCost = meridianSparkCost(i);
     const affordable = state.qi >= cost && previousOpen;
-    return `<div class="item meridian-item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${name} <span class="tag">${open ? sparked ? "SPARKED" : "OPEN" : i + 1}</span></span><div class="meridian-actions"><button class="btn" onclick="openMeridian(${i})" ${open || !affordable ? "disabled" : ""}>${open ? "OPENED" : !previousOpen ? "LOCKED" : `OPEN · ${fmt(cost)} QI`}</button>${open ? `<button class="btn" onclick="sparkMeridian(${i})" ${sparked || state.karma < 1 ? "disabled" : ""}>${sparked ? "BOOSTED" : "BOOST · 1 ✦"}</button>` : ""}</div></div><div class="item-desc">${meridianEffects[i]}${sparked ? " · Spark-boosted" : ""}</div></div>`;
+    return `<div class="item meridian-item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${name} <span class="tag">${open ? sparked ? "SPARKED" : "OPEN" : i + 1}</span></span><div class="meridian-actions"><button class="btn" onclick="openMeridian(${i})" ${open || !affordable ? "disabled" : ""}>${open ? "OPENED" : !previousOpen ? "LOCKED" : `OPEN · ${fmt(cost)} QI`}</button>${open ? `<button class="btn" onclick="sparkMeridian(${i})" ${sparked || state.karma < sparkCost ? "disabled" : ""}>${sparked ? "BOOSTED" : `BOOST · ${fmt(sparkCost)} ✦`}</button>` : ""}</div></div><div class="item-desc">${meridianEffects[i]}${sparked ? " · Spark-boosted" : ""}</div></div>`;
   }).join("")}</div>`;
   const ladderRows = realms.map((name, i) => ({
     name,
@@ -1400,7 +1400,8 @@ function cycleHTML() {
   return `<div class="card"><div class="item-top"><span class="item-name">Past-Life Resonance</span><span class="tag">CYCLE ${state.cycle}</span></div><div class="item-desc">Gain a permanent +10% Spirit Qi multiplier for each zone cleared when you reincarnate.</div><div class="item-meta"><span>Resonance ×${resonanceMultiplier().toFixed(2)}</span><span>Karma Points ${fmt(state.karma)} ✦</span></div><div class="muted" style="margin-top:6px">Next reincarnation: +${(state.highestClearedZone * 10).toFixed(0)}% resonance from ${state.highestClearedZone} cleared zone${state.highestClearedZone === 1 ? "" : "s"}.</div><button class="btn" style="margin-top:10px" onclick="reincarnate()">⟳ REINCARNATE · EARN ${fmt(earned)} KARMA</button><button class="btn secondary" style="margin-top:10px" onclick="safeResetGame()">SAFE RESET GAME</button><div class="muted" style="margin-top:6px">Karma: ${fmt(stageKarma)} for cleared stages + ${fmt(zoneKarma)} Zone-clear bonus (50 per Zone).</div><div class="muted" style="margin-top:6px">Resets Stage, Silver, Spirit Qi, Training, and Realm. Arts, Methods, Gear, and perks remain.</div></div><div class="card"><div class="card-title">Offline Progress</div><div class="item-desc">Earn 10 Karma, accumulated Silver, and accumulated Spirit Qi per 2-hour level. Maximum 12 levels (24 hours).</div><div class="mastery"><div class="mastery-head"><span>Offline levels</span><span>${state.offlineLevels}/12 · ${state.offlineLevels * 10} Karma ready</span></div><div class="tierbar"><i style="width:${Math.min(100, state.offlineLevels / 12 * 100)}%"></i></div></div><button class="btn" style="margin-top:9px" onclick="claimOfflineKarma()" ${state.offlineLevels ? "" : "disabled"}>CLAIM KARMA · ${state.offlineLevels * 10} ✦</button></div><div class="card"><div class="card-title">Permanent Past-Life Perks</div>${names.map((n, i) => `<div class="item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${n} <span class="muted">Lv.${state.perks[i]}</span></span><button class="btn" onclick="buyPerk(${i})" ${state.karma < perkCost(i) ? "disabled" : ""}>${perkCost(i)} ✦</button></div><div class="item-desc">${desc[i]} · +${(state.perks[i] + 1) * 5}% per level</div></div>`).join("")}</div><div class="card"><div class="card-title">Cycle Record</div><div class="item-meta" style="margin-top:7px"><span>Highest Zone ${state.highestClearedZone}</span><span>Highest Realm ${realms[state.realm]}</span><span>Cycles ${state.cycle}</span></div></div>`;
 }
 function perkCost(i) {
-  return 3 + state.perks[i] * 4;
+  const level = Math.max(0, Number(state.perks[i]) || 0);
+  return Math.floor(8 * Math.pow(1.65, level));
 }
 function buyPerk(i) {
   const c = perkCost(i);
@@ -1622,12 +1623,18 @@ function hitFloat(text, crit = false, target = "enemy") {
   $("arena").appendChild(f);
   setTimeout(() => f.remove(), 1000);
 }
-function openMeridian(index) {
+function meridianOpenCost(index) {
   const costs = [100, 250, 600, 1500, 4000, 10000, 25000, 60000];
+  const realmStep = Math.max(0, Number(state.realm) || 0);
+  const stageStep = Math.max(0, Number(state.tier) || 0);
+  const demigodStep = isRealm14() ? Math.max(0, Number(state.realm14Increments) || 0) : 0;
+  return Math.floor(costs[index] * Math.pow(3.5, realmStep) * Math.pow(2.25, stageStep) * Math.pow(2.25, demigodStep));
+}
+function openMeridian(index) {
   if (!Number.isInteger(index) || index < 0 || index > 7) return;
   if (state.meridians[index]) return toast("Meridian already open");
   if (index > 0 && !state.meridians[index - 1]) return toast("Open the previous Meridian first");
-  const cost = costs[index];
+  const cost = meridianOpenCost(index);
   if (state.qi < cost) return toast(`Requires ${fmt(cost)} Spirit Qi`);
   state.qi -= cost;
   state.meridians[index] = 1;
@@ -1636,12 +1643,20 @@ function openMeridian(index) {
   render();
   toast("Meridian opened · permanent passive active");
 }
+function meridianSparkCost(index) {
+  const realmStep = Math.max(0, Number(state.realm) || 0);
+  const stageStep = Math.max(0, Number(state.tier) || 0);
+  const cycleStep = Math.max(0, Number(state.cycle) || 0);
+  const demigodStep = isRealm14() ? Math.max(0, Number(state.realm14Increments) || 0) : 0;
+  return Math.max(1, Math.floor((1 + index) * Math.pow(1.5, realmStep) * Math.pow(1.35, stageStep + demigodStep + cycleStep)));
+}
 function sparkMeridian(index) {
   if (!Number.isInteger(index) || index < 0 || index > 7) return;
   if (!state.meridians[index]) return toast("Open this Meridian first");
   if (state.meridianSparks[index]) return toast("This Meridian is already Spark-boosted");
-  if (state.karma < 1) return toast("Requires 1 Karma Spark");
-  state.karma--;
+  const cost = meridianSparkCost(index);
+  if (state.karma < cost) return toast(`Requires ${cost} Karma Sparks`);
+  state.karma -= cost;
   state.meridianSparks[index] = 1;
   persistFullSave();
   render();
