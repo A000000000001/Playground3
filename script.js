@@ -989,22 +989,15 @@ function setSub(s) {
   render();
 }
 function buyUpgrade(i) {
-  const startingLevel = state.training[i];
-  let spent = 0, bought = 0;
-  while (true) {
-    const cost = costs(i);
-    if (state.silver < cost) break;
-    state.silver -= cost;
-    spent += cost;
-    state.training[i]++;
-    bought++;
-  }
-  if (!bought) return toast("Not enough Silver");
-  addGuidedProgress(i === 0 ? "might" : "training", i === 0 ? state.training[i] : bought);
-  const reachedMilestone = Math.floor(state.training[i] / 25) > Math.floor(startingLevel / 25);
+  const cost = costs(i);
+  if (state.silver < cost) return toast("Not enough Silver");
+  state.silver -= cost;
+  state.training[i]++;
+  addGuidedProgress(i === 0 ? "might" : "training", i === 0 ? state.training[i] : 1);
+  const reachedMilestone = state.training[i] % 25 === 0;
   persistFullSave();
   render();
-  toast(`${upgrades[i][0]} upgraded ${bought} level${bought === 1 ? "" : "s"} for ${fmt(spent)} Silver${reachedMilestone ? " · milestone reached! x1.5 boost" : ""}`);
+  toast(`${upgrades[i][0]} upgraded for ${fmt(cost)} Silver${reachedMilestone ? " · milestone reached! x1.5 boost" : ""}`);
 }
 function unlockArt(i) {
   const c = (1 + i) * 100;
