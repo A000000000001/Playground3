@@ -400,6 +400,15 @@ function realmMultiplier() {
 function realmBreakthroughRequirement(realm = state.realm) {
   return Math.floor(350 * Math.pow(2.15, realm));
 }
+function realmStageRequirement(realm = state.realm, tier = state.tier) {
+  return Math.floor(realmBreakthroughRequirement(realm) * Math.pow(1.5, tier));
+}
+function requiredClearedZone(realm = state.realm) {
+  return realm + 1;
+}
+function zoneRequirementMet(realm = state.realm) {
+  return state.zone > requiredClearedZone(realm);
+}
 function totalAtk() {
   const methodBonus = { 1: 8, 2: 5, 3: 15, 4: 10 }[state.method] || 0;
   return (
@@ -1115,8 +1124,8 @@ function refineGear(slot) {
 }
 function realmHTML() {
   const atRealmPeak = state.tier === 2;
-  const qiReq = atRealmPeak ? realmBreakthroughRequirement() : 0;
-  const bossOk = state.zone > state.realm + 1 || state.stage >= 10;
+  const qiReq = realmStageRequirement();
+  const zoneOk = zoneRequirementMet();
   const currentMultiplier = realmMultiplier();
   const nextMultiplier =
     !atRealmPeak
@@ -1124,20 +1133,25 @@ function realmHTML() {
       : state.realm < realms.length - 1
         ? Math.pow(2, state.realm + 1)
         : null;
-  const ready = !atRealmPeak || (state.qi >= qiReq && bossOk);
+  const ready = state.qi >= qiReq && (!atRealmPeak || zoneOk);
   const actionLabel = atRealmPeak
     ? state.realm < realms.length - 1 ? `ADVANCE REALM · ${fmt(qiReq)} QI` : "TRANSCENDENT PEAK"
-    : `ADVANCE TO ${["Mid", "Peak"][state.tier]} · NO QI COST`;
-  return `<div class="card realm-current"><div class="realm-emblem">☯</div><div style="flex:1"><div class="item-name">${realms[state.realm]} · ${["Early", "Mid", "Peak"][state.tier]}</div><div class="item-desc">${realmDesc[state.realm]}</div><div class="mastery"><div class="mastery-head"><span>Realm advancement</span><span>${atRealmPeak ? bossOk ? "Boss mark earned" : "Defeat a Zone Boss" : "Stage advancement · no requirements"}</span></div>${atRealmPeak ? `<div class="tierbar"><i style="width:${Math.min(100, (state.qi / qiReq) * 100)}%"></i></div>` : ""}</div></div></div><div class="card"><div class="card-title">Cultivation Multipliers</div><div class="item-meta" style="margin:8px 0"><span>ATK <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>HP <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>Qi Gain <b class="gold">×${currentMultiplier.toFixed(2)}</b></span></div><div class="item-desc">Realm stage bonus: ${["Early ×1.00", "Mid ×1.25", "Peak ×1.50"][state.tier]}. ${nextMultiplier === null ? "Maximum realm multiplier reached." : `Next stage multiplier: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain`}</div></div><div class="card"><div class="card-title">${atRealmPeak ? "Next Realm Requirements" : "Stage Advancement"}</div>${atRealmPeak ? `<div class="item-meta" style="margin:8px 0"><span>Spirit Qi: <b class="gold">${fmt(state.qi)} / ${fmt(qiReq)}</b></span><span>Zone Boss milestone: <b class="${bossOk ? "green" : "red"}">${bossOk ? "Complete" : "Incomplete"}</b></span></div>` : `<div class="item-desc" style="margin:8px 0">Advance Early → Mid → Peak freely. Only moving from one Realm to the next requires Spirit Qi and a Zone Boss milestone.</div>`}<button class="btn" onclick="breakthrough()" ${ready && (atRealmPeak && state.realm === realms.length - 1) ? "disabled" : ready ? "" : "disabled"}>${actionLabel}</button><div class="muted" style="margin-top:6px">${atRealmPeak ? "Realm breakthroughs consume Spirit Qi and permanently strengthen your cultivation." : "Stage advancement increases your ATK, HP, and Qi gain multipliers."}</div></div><div class="card"><div class="card-title">Cultivation Ladder <span class="muted">${realms.length} Realms · Early / Mid / Peak</span></div><div class="ladder">${realms.map((r, i) => `<div class="realm-row ${i === state.realm ? "current" : ""}"><span class="num">${String(i + 1).padStart(2, "0")}</span><span style="flex:1"><b>${r}</b><br><span class="muted">${realmDesc[i]}</span></span><span class="tag">×${(Math.pow(2, i) * (i === state.realm ? 1 + state.tier * 0.25 : 1)).toFixed(2)}</span></div>`).join("")}</div></div>`;
+    : `ADVANCE TO ${["Mid", "Peak"][state.tier]} · ${fmt(qiReq)} QI`;
+  return `<div class="card realm-current"><div class="realm-emblem">☯</div><div style="flex:1"><div class="item-name">${realms[state.realm]} · ${["Early", "Mid", "Peak"][state.tier]}</div><div class="item-desc">${realmDesc[state.realm]}</div><div class="mastery"><div class="mastery-head"><span>Realm advancement</span><span>${atRealmPeak ? zoneOk ? `Zone ${requiredClearedZone()} cleared` : `Clear Zone ${requiredClearedZone()} to advance` : `Stage advancement · ${fmt(qiReq)} Spirit Qi`}</span></div><div class="tierbar"><i style="width:${Math.min(100, (state.qi / qiReq) * 100)}%"></i></div></div></div></div><div class="card"><div class="card-title">Cultivation Multipliers</div><div class="item-meta" style="margin:8px 0"><span>ATK <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>HP <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>Qi Gain <b class="gold">×${currentMultiplier.toFixed(2)}</b></span></div><div class="item-desc">Realm stage bonus: ${["Early ×1.00", "Mid ×1.25", "Peak ×1.50"][state.tier]}. ${nextMultiplier === null ? "Maximum realm multiplier reached." : `Next stage multiplier: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain`}</div></div><div class="card"><div class="card-title">${atRealmPeak ? "Next Realm Requirements" : "Stage Advancement"}</div>${atRealmPeak ? `<div class="item-meta" style="margin:8px 0"><span>Spirit Qi: <b class="gold">${fmt(state.qi)} / ${fmt(qiReq)}</b></span><span>Clear Zone ${requiredClearedZone()}: <b class="${zoneOk ? "green" : "red"}">${zoneOk ? "Complete" : "Required"}</b></span></div>` : `<div class="item-meta" style="margin:8px 0"><span>Spirit Qi: <b class="gold">${fmt(state.qi)} / ${fmt(qiReq)}</b></span><span>Every stage costs Qi; Peak also requires clearing Zone ${requiredClearedZone()}.</span></div>`}<button class="btn" onclick="breakthrough()" ${ready && (atRealmPeak && state.realm === realms.length - 1) ? "disabled" : ready ? "" : "disabled"}>${actionLabel}</button><div class="muted" style="margin-top:6px">${atRealmPeak ? "Realm breakthroughs consume Spirit Qi and permanently strengthen your cultivation." : "Stage advancement increases your ATK, HP, and Qi gain multipliers."}</div></div><div class="card"><div class="card-title">Cultivation Ladder <span class="muted">${realms.length} Realms · Early / Mid / Peak</span></div><div class="ladder">${realms.map((r, i) => `<div class="realm-row ${i === state.realm ? "current" : ""}"><span class="num">${String(i + 1).padStart(2, "0")}</span><span style="flex:1"><b>${r}</b><br><span class="muted">${realmDesc[i]}</span></span><span class="tag">×${(Math.pow(2, i) * (i === state.realm ? 1 + state.tier * 0.25 : 1)).toFixed(2)}</span></div>`).join("")}</div></div>`;
 }
 function breakthrough() {
   const atRealmPeak = state.tier === 2;
+  if (atRealmPeak && state.realm >= realms.length - 1)
+    return toast("Transcendent peak reached");
+
+  const req = realmStageRequirement();
+  if (state.qi < req)
+    return toast(`Advancement requires ${fmt(req)} Spirit Qi`);
+  if (atRealmPeak && !zoneRequirementMet())
+    return toast(`Clear Zone ${requiredClearedZone()} before advancing to the next Realm`);
+
+  state.qi -= req;
   if (atRealmPeak) {
-    if (state.realm >= realms.length - 1) return toast("Transcendent peak reached");
-    const req = realmBreakthroughRequirement();
-    if (state.qi < req || !(state.zone > state.realm + 1 || state.stage >= 10))
-      return toast("Realm breakthrough requires the displayed Spirit Qi and a Zone Boss mark");
-    state.qi -= req;
     state.realm++;
     state.tier = 0;
   } else {
