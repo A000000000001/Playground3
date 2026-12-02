@@ -183,6 +183,7 @@ const state = {
   gold: 0,
   zone: 1,
   highestClearedZone: 0,
+  highestClearedStage: 0,
   stage: 1,
   realm: 0,
   tier: 0,
@@ -1183,11 +1184,15 @@ function breakthrough() {
   );
 }
 function karmaEarned() {
-  return state.highestClearedZone;
+  const clearedStages = state.highestClearedZone * 50 + state.highestClearedStage;
+  const zoneBonuses = state.highestClearedZone * 50;
+  return clearedStages + zoneBonuses;
 }
 function cycleHTML() {
   updateOfflineLevels();
   const earned = karmaEarned();
+  const stageKarma = state.highestClearedZone * 50 + state.highestClearedStage;
+  const zoneKarma = state.highestClearedZone * 50;
   const names = [
     "Pure Qi Vein",
     "Iron Marrow",
@@ -1204,7 +1209,7 @@ function cycleHTML() {
     "Health",
     "Drop and chest rates",
   ];
-  return `<div class="card"><div class="item-top"><span class="item-name">Past-Life Resonance</span><span class="tag">CYCLE ${state.cycle}</span></div><div class="item-desc">Every cycle deepens your return. Permanent Spirit Qi multiplier stacks across all lives.</div><div class="item-meta"><span>Resonance ×${(1 + state.cycle * 0.1).toFixed(2)}</span><span>Karma Points ${fmt(state.karma)} ✦</span></div><button class="btn" style="margin-top:10px" onclick="reincarnate()">⟳ REINCARNATE · EARN ${fmt(earned)} KARMA</button><div class="muted" style="margin-top:6px">Resets Stage, Silver, Spirit Qi, Training, and Realm. Arts, Methods, Gear, and perks remain.</div></div><div class="card"><div class="card-title">Offline Progress</div><div class="item-desc">Earn 10 Karma Points per 2-hour level. Maximum 12 levels (24 hours).</div><div class="mastery"><div class="mastery-head"><span>Offline levels</span><span>${state.offlineLevels}/12 · ${state.offlineLevels * 10} Karma ready</span></div><div class="tierbar"><i style="width:${Math.min(100, state.offlineLevels / 12 * 100)}%"></i></div></div><button class="btn" style="margin-top:9px" onclick="claimOfflineKarma()" ${state.offlineLevels ? "" : "disabled"}>CLAIM KARMA · ${state.offlineLevels * 10} ✦</button></div><div class="card"><div class="card-title">Permanent Past-Life Perks</div>${names.map((n, i) => `<div class="item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${n} <span class="muted">Lv.${state.perks[i]}</span></span><button class="btn" onclick="buyPerk(${i})" ${state.karma < perkCost(i) ? "disabled" : ""}>${perkCost(i)} ✦</button></div><div class="item-desc">${desc[i]} · +${(state.perks[i] + 1) * 5}% per level</div></div>`).join("")}</div><div class="card"><div class="card-title">Cycle Record</div><div class="item-meta" style="margin-top:7px"><span>Highest Zone ${state.zone}</span><span>Highest Realm ${realms[state.realm]}</span><span>Cycles ${state.cycle}</span></div></div>`;
+  return `<div class="card"><div class="item-top"><span class="item-name">Past-Life Resonance</span><span class="tag">CYCLE ${state.cycle}</span></div><div class="item-desc">Every cycle deepens your return. Permanent Spirit Qi multiplier stacks across all lives.</div><div class="item-meta"><span>Resonance ×${(1 + state.cycle * 0.1).toFixed(2)}</span><span>Karma Points ${fmt(state.karma)} ✦</span></div><button class="btn" style="margin-top:10px" onclick="reincarnate()">⟳ REINCARNATE · EARN ${fmt(earned)} KARMA</button><div class="muted" style="margin-top:6px">Karma: ${fmt(stageKarma)} for cleared stages + ${fmt(zoneKarma)} Zone-clear bonus (50 per Zone).</div><div class="muted" style="margin-top:6px">Resets Stage, Silver, Spirit Qi, Training, and Realm. Arts, Methods, Gear, and perks remain.</div></div><div class="card"><div class="card-title">Offline Progress</div><div class="item-desc">Earn 10 Karma Points per 2-hour level. Maximum 12 levels (24 hours).</div><div class="mastery"><div class="mastery-head"><span>Offline levels</span><span>${state.offlineLevels}/12 · ${state.offlineLevels * 10} Karma ready</span></div><div class="tierbar"><i style="width:${Math.min(100, state.offlineLevels / 12 * 100)}%"></i></div></div><button class="btn" style="margin-top:9px" onclick="claimOfflineKarma()" ${state.offlineLevels ? "" : "disabled"}>CLAIM KARMA · ${state.offlineLevels * 10} ✦</button></div><div class="card"><div class="card-title">Permanent Past-Life Perks</div>${names.map((n, i) => `<div class="item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${n} <span class="muted">Lv.${state.perks[i]}</span></span><button class="btn" onclick="buyPerk(${i})" ${state.karma < perkCost(i) ? "disabled" : ""}>${perkCost(i)} ✦</button></div><div class="item-desc">${desc[i]} · +${(state.perks[i] + 1) * 5}% per level</div></div>`).join("")}</div><div class="card"><div class="card-title">Cycle Record</div><div class="item-meta" style="margin-top:7px"><span>Highest Zone ${state.highestClearedZone}</span><span>Highest Realm ${realms[state.realm]}</span><span>Cycles ${state.cycle}</span></div></div>`;
 }
 function perkCost(i) {
   return 3 + state.perks[i] * 4;
@@ -1231,6 +1236,7 @@ function reincarnate() {
   state.cycle++;
   state.zone = 1;
   state.highestClearedZone = 0;
+  state.highestClearedStage = 0;
   state.stage = 1;
   state.realm = 0;
   state.tier = 0;
@@ -1545,6 +1551,7 @@ function enemyDefeated() {
     const clearedZone = state.zone;
     state.highestClearedZone = Math.max(state.highestClearedZone, clearedZone);
     state.zone++;
+    state.highestClearedStage = 0;
     state.stage = 1;
     state.realmBoss = true;
     state.refineShards += 3;
@@ -1552,6 +1559,7 @@ function enemyDefeated() {
     $("combatState").textContent = "AUTO-BATTLE";
     toast(`Zone ${state.zone - 1} boss defeated! +3 Refine Shards`);
   } else if (state.stage < 50) {
+    state.highestClearedStage = Math.max(state.highestClearedStage, state.stage);
     state.stage++;
     state.heroHp = maxHp();
   }
