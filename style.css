@@ -1306,6 +1306,30 @@ button {
     color: #cfc3a0
 }
 
+.pet-companion .pet-skill-name {
+    margin-top: 3px;
+    color: #f0d17d;
+    font-size: 8px;
+    font-weight: 800;
+    text-shadow: 0 1px 3px #000
+}
+
+.pet-companion .pet-skill-status {
+    padding: 2px 5px;
+    border: 1px solid #d5b75b88;
+    border-radius: 8px;
+    background: #17191dcc;
+    color: #b7e5a0;
+    font-size: 7px;
+    font-weight: 700;
+    text-shadow: none
+}
+
+.pet-companion.skill-cast {
+    filter: drop-shadow(0 0 12px #80e8ff) drop-shadow(0 5px 8px #000);
+    transition: filter .15s ease
+}
+
 .boss-clock {
     position: absolute !important;
     left: 12px;
