@@ -1449,7 +1449,7 @@ function dungeonReward(index, tier) {
   if (index === 0) return [`${fmt(Math.floor(2000 * Math.pow(2, tier - 1)))} Silver`];
   if (index === 1) return [`${fmt(Math.floor(150 * Math.pow(1.35, tier - 1)))} Gold`];
   if (index === 2) return [`${3 + tier} Pet Tickets`];
-  return [`${2 + Math.floor(tier / 3)} Summon Tickets`, `${5 + tier} Refine Shards`];
+  return [`${2 + Math.floor(tier / 3)} Equipment Tickets`, `${5 + tier} Refine Shards`];
 }
 function openTrials() {
   ensureDaily();
@@ -1461,7 +1461,7 @@ function openTrials() {
     ["Silver Vault", "A vault guardian protects a scaling Silver cache.", "Vault Keeper"],
     ["Gold Mine", "Defeat the mine sovereign for Gold used in summons.", "Mine Sovereign"],
     ["Spirit Beast Den", "Hunt spirit beasts for Pet Tickets.", "Spirit Behemoth"],
-    ["Forged Armory Trial", "Earn Summon Tickets and Refine Shards.", "Forge Guardian"],
+    ["Forged Armory Trial", "Earn Equipment Tickets and Refine Shards.", "Forge Guardian"],
   ];
   const dungeonCards = dungeons.map((d, i) => {
     const tier = state.dungeonTier[i];
@@ -1589,7 +1589,7 @@ function finishDungeon(win) {
     if (trial.dungeon === 1) state.gold += Math.floor(150 * Math.pow(1.35, tier - 1));
     if (trial.dungeon === 2) state.petTickets += 3 + tier;
     if (trial.dungeon === 3) {
-      state.summonTickets += 2 + Math.floor(tier / 3);
+      state.equipmentTickets += 2 + Math.floor(tier / 3);
       state.refineShards += 5 + tier;
     }
     toast(`Dungeon victory · ${dungeonReward(trial.dungeon, tier).join(" · ")}`);
