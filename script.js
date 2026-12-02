@@ -203,6 +203,11 @@ const state = {
   karma: 0,
   offlineLevels: 0,
   offlineLastClaim: Date.now(),
+  offlineSilver: 0,
+  offlineQi: 0,
+  trainingQty: 1,
+  comboMode: "auto",
+  tempering: {},
   perks: [0, 0, 0, 0, 0, 0],
   artShards: 8,
   refineShards: 5,
@@ -364,6 +369,22 @@ try {
     state.offlineLastClaim = Math.max(0, Number(savedOffline.offlineLastClaim) || Date.now());
   }
 } catch (e) {}
+try {
+  const savedFull = JSON.parse(localStorage.getItem("blade-samsara-save") || "null");
+  if (savedFull && typeof savedFull === "object") {
+    const arraysToKeep = ["training","goldTraining","perks","mastery","artPerks","artCooldowns","unlockedArts","equippedArts","unlockedMethods","methodMastery","ownedGear","ownedPets","achievements","daily"];
+    Object.keys(savedFull).forEach((key) => {
+      if (key === "offlineLevels" || key === "offlineLastClaim") return;
+      if (key in state) state[key] = savedFull[key];
+    });
+    state.trainingQty = [1,10].includes(savedFull.trainingQty) ? savedFull.trainingQty : 1;
+    state.comboMode = ["manual","auto","off"].includes(savedFull.comboMode) ? savedFull.comboMode : "auto";
+  }
+} catch (e) {}
+function persistFullSave() {
+  try { localStorage.setItem("blade-samsara-save", JSON.stringify(state)); } catch (e) {}
+  persistDaily(); persistAchievements(); persistPets(); persistOffline();
+}
 const upgrades = [
   ["Might", "Attack power", "ATK"],
   ["Vitality", "Maximum health", "HP"],
@@ -541,22 +562,39 @@ function updateOfflineLevels() {
   const elapsed = Math.max(0, now - (state.offlineLastClaim || now));
   const pending = Math.floor(elapsed / (2 * 60 * 60 * 1000));
   state.offlineLevels = Math.min(12, (state.offlineLevels || 0) + pending);
-  if (pending > 0) state.offlineLastClaim = (state.offlineLastClaim || now) + pending * 2 * 60 * 60 * 1000;
+  if (pending > 0) {
+    state.offlineLastClaim = (state.offlineLastClaim || now) + pending * 2 * 60 * 60 * 1000;
+    state.offlineSilver = (state.offlineSilver || 0) + pending * 100 * Math.max(1, state.zone);
+    state.offlineQi = (state.offlineQi || 0) + pending * 3600 * qiGainPerSecond();
+  }
   if (!state.offlineLastClaim) state.offlineLastClaim = now;
-  persistOffline();
+  persistOffline(); persistFullSave();
   return state.offlineLevels;
 }
 function claimOfflineKarma() {
   updateOfflineLevels();
   if (!state.offlineLevels) return toast("No Offline Progress ready");
-  const reward = state.offlineLevels * 10;
-  state.karma += reward;
+  const levels = state.offlineLevels;
+  state.karma += levels * 10;
+  state.silver += state.offlineSilver || 0;
+  state.qi += state.offlineQi || 0;
   state.offlineLevels = 0;
-  persistOffline();
+  state.offlineSilver = 0;
+  state.offlineQi = 0;
+  persistOffline(); persistFullSave();
   render();
-  toast(`Claimed ${reward} Karma Points`);
+  toast(`Claimed ${levels * 10} Karma, Silver, and Spirit Qi`);
 }
-window.addEventListener("beforeunload", () => { persistOffline(); persistPets(); });
+window.addEventListener("beforeunload", () => { persistOffline(); persistPets(); persistFullSave(); });
+function safeResetGame() {
+  if (!confirm("Reset all Blade of Samsara progress? This cannot be undone.")) return;
+  localStorage.removeItem("blade-samsara-save");
+  localStorage.removeItem("blade-samsara-daily");
+  localStorage.removeItem("blade-samsara-achievements");
+  localStorage.removeItem("blade-samsara-pets");
+  localStorage.removeItem("blade-samsara-offline");
+  location.reload();
+}
 function addAchievementProgress(type, amount = 1) {
   state.achievements[type] = type === "tower"
     ? Math.max(state.achievements[type] || 0, amount)
@@ -792,7 +830,7 @@ function render() {
 function trainingHTML() {
   const crit = critStats();
   const stats = [["ATK",fmt(totalAtk())],["HP",fmt(maxHp())],["DPS",fmt(totalAtk()*(1000/attackInterval())*.925*(1+(crit.chance/100)*(crit.damage/100-1)))],["CRIT RATE",`${crit.chance.toFixed(1)}%`],["CRIT DMG",`${crit.damage.toFixed(1)}%`],["SPD",`${(1000/attackInterval()).toFixed(2)}x`]];
-  const subtabs = `<div class="subtabs"><button class="${state.trainingSub === "SILVER" ? "active" : ""}" onclick="setTrainingSub('SILVER')">SILVER TRAINING</button><button class="${state.trainingSub === "GOLD" ? "active" : ""}" onclick="setTrainingSub('GOLD')">GOLD MULTIPLIER</button></div>`;
+  const subtabs = `<div class="subtabs"><button class="${state.trainingSub === "SILVER" ? "active" : ""}" onclick="setTrainingSub('SILVER')">SILVER TRAINING</button><button class="${state.trainingSub === "GOLD" ? "active" : ""}" onclick="setTrainingSub('GOLD')">GOLD MULTIPLIER</button></div><div class="item-actions" style="margin:8px 0"><button class="btn ${state.trainingQty === 1 ? "" : "secondary"}" onclick="setTrainingQty(1)">BUY ×1</button><button class="btn ${state.trainingQty === 10 ? "" : "secondary"}" onclick="setTrainingQty(10)">BUY ×10</button></div>`;
   const effectValue = (i, level, gold = false) => {
     const silverGains = [5, 5, 0.01, 0.5, 1.8];
     if (gold) {
@@ -859,18 +897,19 @@ function setSub(s) {
   state.subtab = s;
   render();
 }
+function setTrainingQty(q) { state.trainingQty = q === 10 ? 10 : 1; persistFullSave(); render(); }
 function buyUpgrade(i) {
-  const c = costs(i);
-  if (state.silver < c) return;
-  state.silver -= c;
-  state.training[i]++;
-  addGuidedProgress(
-    i === 0 ? "might" : "training",
-    i === 0 ? state.training[i] : 1,
-  );
-  if (state.training[i] % 25 === 0)
-    toast(`${upgrades[i][0]} milestone! x1.5 boost`);
-  render();
+  const qty = state.trainingQty || 1;
+  let spent = 0, bought = 0;
+  for (let n = 0; n < qty; n++) {
+    const c = costs(i);
+    if (state.silver < c) break;
+    state.silver -= c; spent += c; state.training[i]++; bought++;
+  }
+  if (!bought) return toast("Not enough Silver");
+  addGuidedProgress(i === 0 ? "might" : "training", i === 0 ? state.training[i] : bought);
+  if (state.training[i] % 25 === 0) toast(`${upgrades[i][0]} milestone! x1.5 boost`);
+  persistFullSave(); render();
 }
 function unlockArt(i) {
   const c = (1 + i) * 100;
@@ -893,10 +932,10 @@ function equipArt(i) {
 function rerollArt(i) {
   if (state.artShards < 1) return toast("Need 1 Art Shard");
   state.artShards--;
-  const preserved = state.artPerks[i];
-  let rerolled = Math.floor(Math.random() * 3);
-  if (preserved >= 0 && rerolled !== preserved) rerolled = preserved;
+  let rerolled;
+  do { rerolled = Math.floor(Math.random() * 3); } while (rerolled === state.artPerks[i]);
   state.artPerks[i] = rerolled;
+  persistFullSave();
   toast(
     "Perk reforged: " +
       [
@@ -1068,7 +1107,6 @@ function summonHTML() {
   const progress=`<div class="mastery"><div class="mastery-head"><span>Summon EXP</span><span>${state.summonExp}/${expNeed}</span></div><div class="tierbar"><i style="width:${Math.min(100,state.summonExp/expNeed*100)}%"></i></div></div><div class="item-meta"><span>Fine ${(30+bonus).toFixed(1)}%</span><span>Rare ${(12+bonus*1.5).toFixed(1)}%</span><span>Epic ${(3+bonus*.8).toFixed(1)}%</span><span>Celestial ${(0.5+bonus*.3).toFixed(1)}%</span></div>`;
   return `<div class="card"><div class="card-title">Equipment Gacha <span class="tag">LEVEL ${state.summonLevel}</span></div><div class="item-desc">Summons Weapon, Head, Body, Cape, Aura, and Ring equipment.</div>${progress}<div class="item-actions"><button class="btn" onclick="summonEquipment(1)">${summonCostLabel(state.equipmentTickets, 1)}</button><button class="btn" onclick="summonEquipment(10)">${summonCostLabel(state.equipmentTickets, 10)}</button></div><div class="muted">Equipment Tickets: ${fmt(state.equipmentTickets)} · Gold: ${fmt(state.gold)}</div></div><div class="card"><div class="card-title">Pet Gacha <span class="tag">LEVEL ${state.summonLevel}</span></div><div class="item-desc">Summons Spirit Pets; duplicates increase Stars and merge progress.</div>${progress}<div class="item-actions"><button class="btn" onclick="summonPets(1)">${summonCostLabel(state.petTickets, 1)}</button><button class="btn" onclick="summonPets(10)">${summonCostLabel(state.petTickets, 10)}</button></div><div class="muted">Pet Tickets: ${fmt(state.petTickets)} · Gold: ${fmt(state.gold)}</div></div>`;
 }
-function openChest() { }
 function selectRarity(r) {
   state.selectedRarity = r;
   const candidates = state.ownedGear
@@ -1209,7 +1247,7 @@ function cycleHTML() {
     "Health",
     "Drop and chest rates",
   ];
-  return `<div class="card"><div class="item-top"><span class="item-name">Past-Life Resonance</span><span class="tag">CYCLE ${state.cycle}</span></div><div class="item-desc">Every cycle deepens your return. Permanent Spirit Qi multiplier stacks across all lives.</div><div class="item-meta"><span>Resonance ×${(1 + state.cycle * 0.1).toFixed(2)}</span><span>Karma Points ${fmt(state.karma)} ✦</span></div><button class="btn" style="margin-top:10px" onclick="reincarnate()">⟳ REINCARNATE · EARN ${fmt(earned)} KARMA</button><div class="muted" style="margin-top:6px">Karma: ${fmt(stageKarma)} for cleared stages + ${fmt(zoneKarma)} Zone-clear bonus (50 per Zone).</div><div class="muted" style="margin-top:6px">Resets Stage, Silver, Spirit Qi, Training, and Realm. Arts, Methods, Gear, and perks remain.</div></div><div class="card"><div class="card-title">Offline Progress</div><div class="item-desc">Earn 10 Karma Points per 2-hour level. Maximum 12 levels (24 hours).</div><div class="mastery"><div class="mastery-head"><span>Offline levels</span><span>${state.offlineLevels}/12 · ${state.offlineLevels * 10} Karma ready</span></div><div class="tierbar"><i style="width:${Math.min(100, state.offlineLevels / 12 * 100)}%"></i></div></div><button class="btn" style="margin-top:9px" onclick="claimOfflineKarma()" ${state.offlineLevels ? "" : "disabled"}>CLAIM KARMA · ${state.offlineLevels * 10} ✦</button></div><div class="card"><div class="card-title">Permanent Past-Life Perks</div>${names.map((n, i) => `<div class="item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${n} <span class="muted">Lv.${state.perks[i]}</span></span><button class="btn" onclick="buyPerk(${i})" ${state.karma < perkCost(i) ? "disabled" : ""}>${perkCost(i)} ✦</button></div><div class="item-desc">${desc[i]} · +${(state.perks[i] + 1) * 5}% per level</div></div>`).join("")}</div><div class="card"><div class="card-title">Cycle Record</div><div class="item-meta" style="margin-top:7px"><span>Highest Zone ${state.highestClearedZone}</span><span>Highest Realm ${realms[state.realm]}</span><span>Cycles ${state.cycle}</span></div></div>`;
+  return `<div class="card"><div class="item-top"><span class="item-name">Past-Life Resonance</span><span class="tag">CYCLE ${state.cycle}</span></div><div class="item-desc">Every cycle deepens your return. Permanent Spirit Qi multiplier stacks across all lives.</div><div class="item-meta"><span>Resonance ×${(1 + state.cycle * 0.1).toFixed(2)}</span><span>Karma Points ${fmt(state.karma)} ✦</span></div><button class="btn" style="margin-top:10px" onclick="reincarnate()">⟳ REINCARNATE · EARN ${fmt(earned)} KARMA</button><button class="btn secondary" style="margin-top:10px" onclick="safeResetGame()">SAFE RESET GAME</button><div class="muted" style="margin-top:6px">Karma: ${fmt(stageKarma)} for cleared stages + ${fmt(zoneKarma)} Zone-clear bonus (50 per Zone).</div><div class="muted" style="margin-top:6px">Resets Stage, Silver, Spirit Qi, Training, and Realm. Arts, Methods, Gear, and perks remain.</div></div><div class="card"><div class="card-title">Offline Progress</div><div class="item-desc">Earn 10 Karma, accumulated Silver, and accumulated Spirit Qi per 2-hour level. Maximum 12 levels (24 hours).</div><div class="mastery"><div class="mastery-head"><span>Offline levels</span><span>${state.offlineLevels}/12 · ${state.offlineLevels * 10} Karma ready</span></div><div class="tierbar"><i style="width:${Math.min(100, state.offlineLevels / 12 * 100)}%"></i></div></div><button class="btn" style="margin-top:9px" onclick="claimOfflineKarma()" ${state.offlineLevels ? "" : "disabled"}>CLAIM KARMA · ${state.offlineLevels * 10} ✦</button></div><div class="card"><div class="card-title">Permanent Past-Life Perks</div>${names.map((n, i) => `<div class="item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${n} <span class="muted">Lv.${state.perks[i]}</span></span><button class="btn" onclick="buyPerk(${i})" ${state.karma < perkCost(i) ? "disabled" : ""}>${perkCost(i)} ✦</button></div><div class="item-desc">${desc[i]} · +${(state.perks[i] + 1) * 5}% per level</div></div>`).join("")}</div><div class="card"><div class="card-title">Cycle Record</div><div class="item-meta" style="margin-top:7px"><span>Highest Zone ${state.highestClearedZone}</span><span>Highest Realm ${realms[state.realm]}</span><span>Cycles ${state.cycle}</span></div></div>`;
 }
 function perkCost(i) {
   return 3 + state.perks[i] * 4;
@@ -1421,6 +1459,7 @@ function attack() {
   if (
     state.equippedArts.includes(0) &&
     state.equippedArts.includes(1) &&
+    state.comboMode === "auto" &&
     Math.random() < 0.07
   )
     castUltimate(true);
@@ -1589,8 +1628,19 @@ function castUltimate(combo = false) {
 }
 function toggleAuto() {
   state.auto = !state.auto;
-  updateHud();
+  persistFullSave(); updateHud();
   toast(`Auto-cast ${state.auto ? "enabled" : "disabled"}`);
+}
+function setComboMode(mode) {
+  if (!["manual","auto","off"].includes(mode)) return;
+  state.comboMode = mode;
+  persistFullSave(); render();
+  toast(`Sovereign Combo ${mode === "off" ? "disabled" : mode}`);
+}
+function triggerCombo() {
+  if (state.comboMode === "off") return toast("Sovereign Combo is disabled");
+  if (!state.equippedArts.includes(0) || !state.equippedArts.includes(1)) return toast("Equip paired Arts 0 and 1");
+  castUltimate(true);
 }
 function toggleBattle() {
   state.battleActive = !state.battleActive;
@@ -1644,6 +1694,7 @@ spawnEnemy();
 render();
 let attackElapsed = 0;
 let enemyAttackElapsed = 0;
+let heavyDamageArmed = false;
 function enemyDamage() {
   if (!state.battleActive) return;
   const boss = state.stage === 50;
@@ -1654,9 +1705,10 @@ function enemyDamage() {
   const raw = state.trial
     ? trialBase
     : enemyBase * bossBase * (0.85 + Math.random() * 0.35);
+  const heavy = boss && (state.bossAttackCue || 3.2) < 0.35;
   const mitigated = Math.max(
     1,
-    raw *
+    raw * (heavy ? 1.8 : 1) *
       (1 -
         Math.min(0.55, state.perks[4] * 0.05 + (gearBonus("hp") / 100) * 0.25)),
   );
@@ -1719,6 +1771,18 @@ setInterval(() => {
       if (state.artCooldowns[i] <= 0) castArt(i);
     }
   }
+  const boss = state.stage === 50;
+  if (boss) {
+    state.bossAttackCue = (state.bossAttackCue || 3.2) - dt;
+    if (state.bossAttackCue <= 1.15 && state.bossAttackCue > 0.85) {
+      if (!$("arena").classList.contains("heavy-telegraph")) $("arena").classList.add("heavy-telegraph");
+      showCombatMessage("HEAVY ATTACK!");
+    }
+    if (state.bossAttackCue <= 0) {
+      $("arena").classList.remove("heavy-telegraph");
+      state.bossAttackCue = 3.2;
+    }
+  } else $("arena").classList.remove("heavy-telegraph");
   if (state.enemySerial !== target) attackElapsed = 0;
   else {
     attackElapsed += dt * 1000;
