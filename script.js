@@ -1565,7 +1565,7 @@ function startDungeon(index) {
   $("enemyName").textContent = names[index];
   $("enemy").classList.add("enemy-boss");
   state.enemyMax = Math.floor(
-    dungeonEnemyHealth(tier) * enemyRebirthMultiplier(),
+    dungeonEnemyHealth(tier) * realmMultiplier(),
   );
   state.enemyHp = state.enemyMax;
   state.qiShield = 0;
@@ -1658,7 +1658,9 @@ function setupQiShield() {
     state.qiShieldMax = Math.floor(
       (35 + floor * 22 + state.zone * 10) *
         (state.stage === 50 ? 2.2 : 1) *
-        enemyRebirthMultiplier(),
+        (state.trial?.dungeon !== undefined
+          ? realmMultiplier()
+          : enemyRebirthMultiplier()),
     );
     state.qiShield = state.qiShieldMax;
     state.qiShieldBroken = false;
@@ -1996,7 +1998,9 @@ function enemyDamage() {
   const raw = (state.trial
     ? trialBase
     : enemyBase * enemyRealmMultiplier * bossBase * governorBossMultiplier * (0.85 + Math.random() * 0.35)) *
-    enemyRebirthMultiplier();
+    (state.trial?.dungeon !== undefined
+      ? realmMultiplier()
+      : enemyRebirthMultiplier());
   const heavy = boss && (state.bossAttackCue || 3.2) < 0.35;
   const mitigated = Math.max(
     1,
