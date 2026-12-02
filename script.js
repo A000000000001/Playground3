@@ -414,6 +414,9 @@ try {
     state.meridianSparks = state.meridianSparks.map((sparks, i) => state.meridians[i] ? Math.min(1, sparks) : 0);
   }
 } catch (e) {}
+state.dungeonTier = Array.from({ length: 4 }, (_, i) =>
+  Math.max(1, Math.floor(Number(state.dungeonTier?.[i]) || 1)),
+);
 function persistFullSave() {
   try { localStorage.setItem("blade-samsara-save", JSON.stringify(state)); } catch (e) {}
   persistDaily(); persistAchievements(); persistPets(); persistOffline();
@@ -1445,6 +1448,9 @@ function spireGuardian(floor) {
     "Celestial Dragon",
   ][Math.floor((floor - 1) / 5) % 5];
 }
+function dungeonEnemyHealth(tier) {
+  return Math.floor((1800 + tier * 450) * Math.pow(1.16, tier - 1));
+}
 function dungeonReward(index, tier) {
   if (index === 0) return [`${fmt(Math.floor(2000 * Math.pow(2, tier - 1)))} Silver`];
   if (index === 1) return [`${fmt(Math.floor(150 * Math.pow(1.35, tier - 1)))} Gold`];
@@ -1468,15 +1474,10 @@ function openTrials() {
     const used = state.daily.dungeonRuns[i] || 0;
     const remaining = Math.max(0, 3 - used);
     const rewards = dungeonReward(i, tier).join(" · ");
-    return `<div class="card dungeon-card"><div class="card-title">${d[0]} <span class="tag">TIER ${tier}</span></div><div class="item-desc">${d[1]}</div><div class="item-meta"><span>${d[2]} · ${fmt(Math.floor((700 + tier * 180) * Math.pow(1.12, tier - 1)))} HP</span><span>30 sec</span></div><div class="mastery"><div class="mastery-head"><span>Daily entries</span><span>${remaining}/3 remaining</span></div><div class="tierbar"><i style="width:${(remaining / 3) * 100}%"></i></div></div><div class="item-meta"><span>Win reward</span><b class="gold">${rewards}</b></div><div class="item-actions"><button class="btn secondary" aria-label="Lower tier" onclick="changeDungeonTier(${i},-1)" ${tier <= 1 ? "disabled" : ""}>−</button><button class="btn" onclick="startDungeon(${i})" ${remaining === 0 ? "disabled" : ""}>${remaining ? `ENTER · ${remaining} LEFT` : "DAILY ENTRIES USED"}</button><button class="btn secondary" aria-label="Raise tier" onclick="changeDungeonTier(${i},1)" ${tier >= 20 ? "disabled" : ""}>+</button></div></div>`;
+    return `<div class="card dungeon-card"><div class="card-title">${d[0]} <span class="tag">TIER ${tier}</span></div><div class="item-desc">${d[1]}</div><div class="item-meta"><span>${d[2]} · ${fmt(dungeonEnemyHealth(tier))} HP</span><span>30 sec</span></div><div class="mastery"><div class="mastery-head"><span>Daily entries</span><span>${remaining}/3 remaining</span></div><div class="tierbar"><i style="width:${(remaining / 3) * 100}%"></i></div></div><div class="item-meta"><span>Win reward</span><b class="gold">${rewards}</b></div><div class="item-actions"><button class="btn" onclick="startDungeon(${i})" ${remaining === 0 ? "disabled" : ""}>${remaining ? `ENTER TIER ${tier} · ${remaining} LEFT` : "DAILY ENTRIES USED"}</button></div></div>`;
   }).join("");
-  m.innerHTML = `<button class="modal-close" onclick="closeModal()">×</button><h2>Trials & Dungeons</h2><p class="muted">Timed boss battles. Each dungeon grants 3 entries per day; unused entries reset at local midnight. Higher tiers increase enemy health and rewards.</p><div class="card"><div class="card-title">Endless Spire <span class="tag">FLOOR ${floor}</span></div><div class="item-desc">${spireGuardian(floor)} · ${fmt(Math.floor((260 + floor * 55) * Math.pow(1.13, floor - 1)))} HP</div><div class="item-meta"><span>Reward: ${refine} Refine · ${art} Art Shards</span><span>30 seconds</span></div><button class="btn" style="margin-top:9px" onclick="startTrial()">ENTER SPIRE FLOOR ${floor}</button></div>${dungeonCards}`;
+  m.innerHTML = `<button class="modal-close" onclick="closeModal()">×</button><h2>Trials & Dungeons</h2><p class="muted">Timed boss battles. Each dungeon grants 3 entries per day; unused entries reset at local midnight. Defeat a dungeon boss to unlock its next tier; a loss leaves you on the same tier. Dungeons grow stronger each tier.</p><div class="card"><div class="card-title">Endless Spire <span class="tag">FLOOR ${floor}</span></div><div class="item-desc">${spireGuardian(floor)} · ${fmt(Math.floor((260 + floor * 55) * Math.pow(1.13, floor - 1)))} HP</div><div class="item-meta"><span>Reward: ${refine} Refine · ${art} Art Shards</span><span>30 seconds</span></div><button class="btn" style="margin-top:9px" onclick="startTrial()">ENTER SPIRE FLOOR ${floor}</button></div>${dungeonCards}`;
   $("modalBack").classList.add("open");
-}
-function changeDungeonTier(i, delta) {
-  if (i < 0 || i >= 4) return;
-  state.dungeonTier[i] = Math.max(1, Math.min(20, state.dungeonTier[i] + delta));
-  openTrials();
 }
 function closeModal() {
   if (state.trial) {
@@ -1564,7 +1565,7 @@ function startDungeon(index) {
   $("enemyName").textContent = names[index];
   $("enemy").classList.add("enemy-boss");
   state.enemyMax = Math.floor(
-    (700 + tier * 180) * Math.pow(1.12, tier - 1) * enemyRebirthMultiplier(),
+    dungeonEnemyHealth(tier) * enemyRebirthMultiplier(),
   );
   state.enemyHp = state.enemyMax;
   state.qiShield = 0;
@@ -1592,8 +1593,15 @@ function finishDungeon(win) {
       state.equipmentTickets += 2 + Math.floor(tier / 3);
       state.refineShards += 5 + tier;
     }
-    toast(`Dungeon victory · ${dungeonReward(trial.dungeon, tier).join(" · ")}`);
-  } else toast("Dungeon ended · entry used · normal combat restored");
+    state.dungeonTier[trial.dungeon] = Math.max(
+      state.dungeonTier[trial.dungeon],
+      tier + 1,
+    );
+    persistFullSave();
+    toast(
+      `Dungeon victory · ${dungeonReward(trial.dungeon, tier).join(" · ")} · Tier ${state.dungeonTier[trial.dungeon]} unlocked`,
+    );
+  } else toast("Dungeon ended · entry used · tier unchanged · normal combat restored");
   spawnEnemy();
   render();
 }
@@ -1980,7 +1988,11 @@ function enemyDamage() {
   const governorBossMultiplier = meridianBonus(0, 0.1);
   const bossBase = boss ? 1.85 : 1;
   const trialFloor = state.trial ? state.trial.floor : 0;
-  const trialBase = state.trial ? 18 + trialFloor * 6 : 1;
+  const trialBase = state.trial
+    ? state.trial.dungeon !== undefined
+      ? (28 + trialFloor * 9) * Math.pow(1.08, trialFloor - 1)
+      : 18 + trialFloor * 6
+    : 1;
   const raw = (state.trial
     ? trialBase
     : enemyBase * enemyRealmMultiplier * bossBase * governorBossMultiplier * (0.85 + Math.random() * 0.35)) *
