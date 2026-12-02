@@ -1537,6 +1537,7 @@ function enemyDefeated() {
     state.methodMastery[state.method] + (1 + state.perks[1] * 0.05),
   );
   if (boss) {
+    state.heroHp = maxHp();
     state.gold += 100 + state.zone * 20;
     addGuidedProgress("bosses");
     addGuidedProgress("zones");
@@ -1550,7 +1551,10 @@ function enemyDefeated() {
     $("bossClock").classList.add("hidden");
     $("combatState").textContent = "AUTO-BATTLE";
     toast(`Zone ${state.zone - 1} boss defeated! +3 Refine Shards`);
-  } else if (state.stage < 50) state.stage++;
+  } else if (state.stage < 50) {
+    state.stage++;
+    state.heroHp = maxHp();
+  }
   if (state.stage === 49) $("fightBoss").style.display = "inline-block";
   spawnEnemy();
   updateHud();
