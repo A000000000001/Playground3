@@ -255,6 +255,7 @@ const state = {
   activePet: null,
   ownedPets: [],
   meridians: Array(8).fill(0),
+  meridianSparks: Array(8).fill(0),
   battleSpeed: 1,
   qiShield: 0,
   qiShieldMax: 0,
@@ -387,7 +388,12 @@ try {
     state.trainingQty = [1,10].includes(savedFull.trainingQty) ? savedFull.trainingQty : 1;
     state.comboMode = ["manual","auto","off"].includes(savedFull.comboMode) ? savedFull.comboMode : "auto";
     state.meridians = Array.isArray(savedFull.meridians) ? Array.from({ length: 8 }, (_, i) => Math.max(0, Math.min(1, Math.floor(Number(savedFull.meridians[i]) || 0)))) : Array(8).fill(0);
+    state.meridianSparks = Array.isArray(savedFull.meridianSparks) ? Array.from({ length: 8 }, (_, i) => Math.max(0, Math.floor(Number(savedFull.meridianSparks[i]) || 0))) : Array(8).fill(0);
     state.battleSpeed = savedFull.battleSpeed === 2 ? 2 : 1;
+    for (let i = 1; i < state.meridians.length; i++) {
+      if (!state.meridians[i - 1]) state.meridians[i] = 0;
+    }
+    state.meridianSparks = state.meridianSparks.map((sparks, i) => state.meridians[i] ? Math.min(1, sparks) : 0);
   }
 } catch (e) {}
 function persistFullSave() {
@@ -429,6 +435,10 @@ function goldTrainingMultiplier(i) {
 function realmMultiplier() {
   return Math.pow(2, state.realm) * (1 + state.tier * 0.25);
 }
+function meridianBonus(index, amount) {
+  if (!state.meridians[index]) return 1;
+  return 1 + amount * (state.meridianSparks[index] ? 2 : 1);
+}
 function realmBreakthroughRequirement(realm = state.realm) {
   return Math.floor(350 * Math.pow(2.15, realm));
 }
@@ -448,7 +458,8 @@ function totalAtk() {
     realmMultiplier() *
     goldTrainingMultiplier(0) *
     (1 + (gearBonus("atk") + petBonus("atk") + methodBonus) / 100) *
-    (1 + state.perks[3] * 0.05)
+    (1 + state.perks[3] * 0.05) *
+    meridianBonus(7, 0.12)
   );
 }
 function maxHp() {
@@ -461,7 +472,8 @@ function maxHp() {
         (state.method === 0 ? 2 : 0) +
         (state.method === 2 ? 12 : 0)) /
         100) *
-    (1 + state.perks[4] * 0.05)
+    (1 + state.perks[4] * 0.05) *
+    meridianBonus(6, 0.12)
   );
 }
 function gearOwnedBonus(key) {
@@ -491,7 +503,7 @@ function critStats() {
   const overflow = Math.max(0, finalChance - 100);
   return {
     chance: Math.min(100, finalChance),
-    damage: 200 + overflow * 0.5,
+    damage: (200 + overflow * 0.5) * meridianBonus(2, 0.12),
     overflow,
   };
 }
@@ -499,7 +511,8 @@ function attackInterval() {
   const attacksPerSecond =
     1 + state.training[2] * 0.01 +
     (state.method === 1 ? 0.04 : 0);
-  return Math.max(50, 1000 / (attacksPerSecond * goldTrainingMultiplier(2)));
+  const meridianSpeed = meridianBonus(1, 0.1);
+  return Math.max(50, 1000 / (attacksPerSecond * goldTrainingMultiplier(2) * meridianSpeed));
 }
 function qiGainPerSecond() {
   return (
@@ -508,7 +521,8 @@ function qiGainPerSecond() {
     realmMultiplier() *
     (1 + state.cycle * 0.1) *
     (1 + state.perks[0] * 0.05) *
-    (1 + ({ 0: 0.05, 4: 0.2 }[state.method] || 0))
+    (1 + ({ 0: 0.05, 4: 0.2 }[state.method] || 0)) *
+    meridianBonus(3, 0.15)
   );
 }
 function cp() {
@@ -659,6 +673,7 @@ function updateHud() {
   $("cycleCount").textContent = state.cycle;
   $("resonance").textContent = "×" + (1 + state.cycle * 0.1).toFixed(2);
   $("karma").textContent = fmt(state.karma);
+  if ($("speedBtn")) $("speedBtn").textContent = `SPEED: ${state.battleSpeed || 1}X`;
   $("heroHp").style.width = Math.max(0, (state.heroHp / maxHp()) * 100) + "%";
   $("enemyHp").style.width =
     Math.max(0, (state.enemyHp / state.enemyMax) * 100) + "%";
@@ -1203,16 +1218,17 @@ function realmHTML() {
     ? state.realm < realms.length - 1 ? `ADVANCE REALM · ${fmt(qiReq)} QI` : "TRANSCENDENT PEAK"
     : `ADVANCE TO ${["Mid", "Peak"][state.tier]} · ${fmt(qiReq)} QI`;
   const meridianNames = ["Governor", "Conception", "Thrusting", "Belt", "Yang Heel", "Yin Heel", "Yang Link", "Yin Link"];
-  const meridianBonus = ["Boss DMG +10%", "Skill Cooldown/Speed +10%", "Crit DMG +12%", "Spirit Qi +15%", "Pet Skill Power +12%", "Sovereign Combo DMG +15%", "HP +12%", "ATK +12%"];
+  const meridianEffects = ["Boss damage +10%", "Attack and skill cooldown speed +10%", "Critical damage +12%", "Spirit Qi gain +15%", "Pet skill power +12%", "Sovereign Combo damage +15%", "Maximum HP +12%", "Attack power +12%"];
   const meridianCosts = [100, 250, 600, 1500, 4000, 10000, 25000, 60000];
-  const meridianHTML = `<div class="card"><div class="card-title">8-Meridian Chart</div><div class="item-desc">Open meridians in order. Unlocked meridians remain permanent across Reincarnation Cycles.</div>${meridianNames.map((name, i) => {
+  const meridianHTML = `<div class="card"><div class="card-title">8-Meridian Chart</div><div class="item-desc">Open meridians in order. Unlocks and Karma Spark boosts persist across Reincarnation Cycles. Each Spark boost is optional and doubles that Meridian's passive.</div>${meridianNames.map((name, i) => {
     const previousOpen = i === 0 || state.meridians[i - 1] === 1;
     const open = state.meridians[i] === 1;
+    const sparked = state.meridianSparks[i] === 1;
     const cost = meridianCosts[i];
     const affordable = state.qi >= cost && previousOpen;
-    return `<div class="item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${name} <span class="tag">${open ? "OPEN" : i + 1}</span></span><button class="btn" onclick="openMeridian(${i})" ${open || !affordable ? "disabled" : ""}>${open ? "PERMANENT" : !previousOpen ? "LOCKED" : `${fmt(cost)} QI + 1 ✦`}</button></div><div class="item-desc">${meridianBonus[i]}</div></div>`;
+    return `<div class="item meridian-item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${name} <span class="tag">${open ? sparked ? "SPARKED" : "OPEN" : i + 1}</span></span><div class="meridian-actions"><button class="btn" onclick="openMeridian(${i})" ${open || !affordable ? "disabled" : ""}>${open ? "OPENED" : !previousOpen ? "LOCKED" : `OPEN · ${fmt(cost)} QI`}</button>${open ? `<button class="btn" onclick="sparkMeridian(${i})" ${sparked || state.karma < 1 ? "disabled" : ""}>${sparked ? "BOOSTED" : "BOOST · 1 ✦"}</button>` : ""}</div></div><div class="item-desc">${meridianEffects[i]}${sparked ? " · Spark-boosted" : ""}</div></div>`;
   }).join("")}</div>`;
-  return `<div class="card realm-current"><div class="realm-emblem">☯</div><div style="flex:1"><div class="item-name">${realms[state.realm]} · ${["Early", "Mid", "Peak"][state.tier]}</div><div class="item-desc">${realmDesc[state.realm]}</div><div class="mastery"><div class="mastery-head"><span>Realm advancement</span><span>${atRealmPeak ? zoneOk ? `Zone ${requiredClearedZone()} cleared` : `Clear Zone ${requiredClearedZone()} to advance` : `Stage advancement · ${fmt(qiReq)} Spirit Qi`}</span></div><div class="tierbar"><i style="width:${Math.min(100, (state.qi / qiReq) * 100)}%"></i></div></div></div></div><div class="card"><div class="card-title">Cultivation Multipliers</div><div class="item-meta" style="margin:8px 0"><span>ATK <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>HP <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>Qi Gain <b class="gold">×${currentMultiplier.toFixed(2)}</b></span></div><div class="item-desc">Realm stage bonus: ${["Early ×1.00", "Mid ×1.25", "Peak ×1.50"][state.tier]}. ${nextMultiplier === null ? "Maximum realm multiplier reached." : `Next stage multiplier: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain`}</div></div><div class="card"><div class="card-title">${atRealmPeak ? "Next Realm Requirements" : "Stage Advancement"}</div>${atRealmPeak ? `<div class="item-meta" style="margin:8px 0"><span>Spirit Qi: <b class="gold">${fmt(state.qi)} / ${fmt(qiReq)}</b></span><span>Clear Zone ${requiredClearedZone()}: <b class="${zoneOk ? "green" : "red"}">${zoneOk ? "Complete" : "Required"}</b></span></div>` : `<div class="item-meta" style="margin:8px 0"><span>Spirit Qi: <b class="gold">${fmt(state.qi)} / ${fmt(qiReq)}</b></span><span>Every stage costs Qi; Peak also requires clearing Zone ${requiredClearedZone()}.</span></div>`}<button class="btn" onclick="breakthrough()" ${ready && (atRealmPeak && state.realm === realms.length - 1) ? "disabled" : ready ? "" : "disabled"}>${actionLabel}</button><div class="muted" style="margin-top:6px">${atRealmPeak ? "Realm breakthroughs consume Spirit Qi and permanently strengthen your cultivation." : "Stage advancement increases your ATK, HP, and Qi gain multipliers."}</div></div><div class="card"><div class="card-title">Cultivation Ladder <span class="muted">${realms.length} Realms · Early / Mid / Peak</span></div><div class="ladder">${realms.map((r, i) => `<div class="realm-row ${i === state.realm ? "current" : ""}"><span class="num">${String(i + 1).padStart(2, "0")}</span><span style="flex:1"><b>${r}</b><br><span class="muted">${realmDesc[i]}</span></span><span class="tag">×${(Math.pow(2, i) * (i === state.realm ? 1 + state.tier * 0.25 : 1)).toFixed(2)}</span></div>`).join("")}</div></div>`;
+  return `<div class="card realm-current"><div class="realm-emblem">☯</div><div style="flex:1"><div class="item-name">${realms[state.realm]} · ${["Early", "Mid", "Peak"][state.tier]}</div><div class="item-desc">${realmDesc[state.realm]}</div><div class="mastery"><div class="mastery-head"><span>Realm advancement</span><span>${atRealmPeak ? zoneOk ? `Zone ${requiredClearedZone()} cleared` : `Clear Zone ${requiredClearedZone()} to advance` : `Stage advancement · ${fmt(qiReq)} Spirit Qi`}</span></div><div class="tierbar"><i style="width:${Math.min(100, (state.qi / qiReq) * 100)}%"></i></div></div></div></div><div class="card"><div class="card-title">Cultivation Multipliers</div><div class="item-meta" style="margin:8px 0"><span>ATK <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>HP <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>Qi Gain <b class="gold">×${currentMultiplier.toFixed(2)}</b></span></div><div class="item-desc">Realm stage bonus: ${["Early ×1.00", "Mid ×1.25", "Peak ×1.50"][state.tier]}. ${nextMultiplier === null ? "Maximum realm multiplier reached." : `Next stage multiplier: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain`}</div></div><div class="card"><div class="card-title">${atRealmPeak ? "Next Realm Requirements" : "Stage Advancement"}</div>${atRealmPeak ? `<div class="item-meta" style="margin:8px 0"><span>Spirit Qi: <b class="gold">${fmt(state.qi)} / ${fmt(qiReq)}</b></span><span>Clear Zone ${requiredClearedZone()}: <b class="${zoneOk ? "green" : "red"}">${zoneOk ? "Complete" : "Required"}</b></span></div>` : `<div class="item-meta" style="margin:8px 0"><span>Spirit Qi: <b class="gold">${fmt(state.qi)} / ${fmt(qiReq)}</b></span><span>Every stage costs Qi; Peak also requires clearing Zone ${requiredClearedZone()}.</span></div>`}<button class="btn" onclick="breakthrough()" ${ready && (atRealmPeak && state.realm === realms.length - 1) ? "disabled" : ready ? "" : "disabled"}>${actionLabel}</button><div class="muted" style="margin-top:6px">${atRealmPeak ? "Realm breakthroughs consume Spirit Qi and permanently strengthen your cultivation." : "Stage advancement increases your ATK, HP, and Qi gain multipliers."}</div></div><div class="card"><div class="card-title">Cultivation Ladder <span class="muted">${realms.length} Realms · Early / Mid / Peak</span></div><div class="ladder">${realms.map((r, i) => `<div class="realm-row ${i === state.realm ? "current" : ""}"><span class="num">${String(i + 1).padStart(2, "0")}</span><span style="flex:1"><b>${r}</b><br><span class="muted">${realmDesc[i]}</span></span><span class="tag">×${(Math.pow(2, i) * (i === state.realm ? 1 + state.tier * 0.25 : 1)).toFixed(2)}</span></div>`).join("")}</div></div>${meridianHTML}`;
 }
 function breakthrough() {
   const atRealmPeak = state.tier === 2;
@@ -1370,6 +1386,12 @@ function startTrial(duel = false) {
     ? Math.floor(250 + floor * 80)
     : Math.floor((260 + floor * 55) * Math.pow(1.13, floor - 1));
   state.enemyHp = state.enemyMax;
+  state.qiShield = 0;
+  state.qiShieldMax = 0;
+  state.qiShieldBroken = false;
+  state.qiShieldStun = 0;
+  state.qiShieldRegenTime = 0;
+  setupQiShield();
   render();
   toast(
     duel
@@ -1426,6 +1448,12 @@ function startDungeon(index) {
   $("enemy").classList.add("enemy-boss");
   state.enemyMax = Math.floor((700 + tier * 180) * Math.pow(1.12, tier - 1));
   state.enemyHp = state.enemyMax;
+  state.qiShield = 0;
+  state.qiShieldMax = 0;
+  state.qiShieldBroken = false;
+  state.qiShieldStun = 0;
+  state.qiShieldRegenTime = 0;
+  setupQiShield();
   render();
   toast(`${names[index]} entered · ${3 - state.daily.dungeonRuns[index]} daily entries left`);
 }
@@ -1462,6 +1490,91 @@ function hitFloat(text, crit = false, target = "enemy") {
   $("arena").appendChild(f);
   setTimeout(() => f.remove(), 1000);
 }
+function openMeridian(index) {
+  const costs = [100, 250, 600, 1500, 4000, 10000, 25000, 60000];
+  if (!Number.isInteger(index) || index < 0 || index > 7) return;
+  if (state.meridians[index]) return toast("Meridian already open");
+  if (index > 0 && !state.meridians[index - 1]) return toast("Open the previous Meridian first");
+  const cost = costs[index];
+  if (state.qi < cost) return toast(`Requires ${fmt(cost)} Spirit Qi`);
+  state.qi -= cost;
+  state.meridians[index] = 1;
+  state.meridianSparks[index] = 0;
+  persistFullSave();
+  render();
+  toast("Meridian opened · permanent passive active");
+}
+function sparkMeridian(index) {
+  if (!Number.isInteger(index) || index < 0 || index > 7) return;
+  if (!state.meridians[index]) return toast("Open this Meridian first");
+  if (state.meridianSparks[index]) return toast("This Meridian is already Spark-boosted");
+  if (state.karma < 1) return toast("Requires 1 Karma Spark");
+  state.karma--;
+  state.meridianSparks[index] = 1;
+  persistFullSave();
+  render();
+  toast("Karma Spark used · Meridian passive doubled permanently");
+}
+
+function qiShieldEnabled() {
+  return state.stage === 50 || Boolean(state.trial);
+}
+function setupQiShield() {
+  if (!qiShieldEnabled()) {
+    state.qiShield = 0;
+    state.qiShieldMax = 0;
+    state.qiShieldBroken = false;
+    state.qiShieldStun = 0;
+    state.qiShieldRegenTime = 0;
+  } else if (state.qiShieldMax <= 0) {
+    const floor = state.trial?.floor || state.zone;
+    state.qiShieldMax = Math.floor((35 + floor * 22 + state.zone * 10) * (state.stage === 50 ? 2.2 : 1));
+    state.qiShield = state.qiShieldMax;
+    state.qiShieldBroken = false;
+  }
+  renderQiShield();
+}
+function renderQiShield() {
+  const wrap = $("qiShieldWrap");
+  if (!wrap) return;
+  wrap.classList.toggle("hidden", !qiShieldEnabled());
+  if (qiShieldEnabled()) {
+    $("qiShieldHp").style.width = `${Math.max(0, Math.min(100, state.qiShield / state.qiShieldMax * 100))}%`;
+    $("qiShieldValue").textContent = `${fmt(Math.ceil(state.qiShield))} / ${fmt(state.qiShieldMax)}${state.qiShieldBroken ? " · BROKEN" : ""}`;
+  }
+}
+function breakQiShield() {
+  if (state.qiShieldBroken) return;
+  state.qiShieldBroken = true;
+  state.qiShield = 0;
+  state.qiShieldStun = 2.5;
+  state.qiShieldRegenTime = 8;
+  showCombatMessage("QI SHIELD BROKEN · STUN 2.5s · 1.75× DAMAGE");
+  $("qiShieldWrap")?.classList.add("shield-broken");
+  renderQiShield();
+}
+function applyQiDamage(damage) {
+  let applied = damage;
+  if (qiShieldEnabled() && state.qiShieldMax > 0) {
+    if (state.qiShieldBroken) applied *= 1.75;
+    else {
+      const absorbed = Math.min(state.qiShield, applied);
+      state.qiShield -= absorbed;
+      applied -= absorbed;
+      if (state.qiShield <= 0) breakQiShield();
+    }
+  }
+  state.enemyHp -= applied;
+  renderQiShield();
+  return applied;
+}
+function toggleBattleSpeed() {
+  state.battleSpeed = state.battleSpeed === 2 ? 1 : 2;
+  persistFullSave();
+  const speedButton = $("speedBtn");
+  if (speedButton) speedButton.textContent = `SPEED: ${state.battleSpeed}X`;
+  toast(`Battle speed ${state.battleSpeed}X`);
+}
 function attack() {
   if (!state.battleActive) return;
   const target = state.enemySerial,
@@ -1488,7 +1601,7 @@ function attack() {
       totalAtk() *
       (0.65 + Math.random() * 0.55) *
       (crit ? critStats().damage / 100 : 1);
-  state.enemyHp -= dmg;
+  applyQiDamage(dmg);
   state.charge = Math.min(100, state.charge + 3.4);
   hitFloat((crit ? "CRIT! " : "") + fmt(dmg), crit);
   if (state.enemyHp <= 0) enemyDefeated();
@@ -1501,8 +1614,9 @@ function castPetSkill() {
   const starBonus = 1 + ((pet.stars || 1) - 1) * 0.12;
   const crit = Math.random() < critStats().chance / 100;
   const damage = totalAtk() * skill.multiplier * starBonus *
+    meridianBonus(4, 0.12) *
     (crit ? critStats().damage / 100 : 1);
-  state.enemyHp -= damage;
+  applyQiDamage(damage);
   state.petSkillCooldown = skill.cooldown;
 
   const companion = $("petCompanion");
@@ -1545,7 +1659,7 @@ function castArt(i) {
       (1 + state.perks[2] * 0.05) *
       comboBonus *
       (crit ? critStats().damage / 100 : 1);
-  state.enemyHp -= damage;
+  applyQiDamage(damage);
   state.charge = Math.min(
     100,
     state.charge +
@@ -1640,8 +1754,9 @@ function castUltimate(combo = false) {
   slash.classList.add("play");
   $("arena").classList.add("burst");
   setTimeout(() => $("arena").classList.remove("burst"), 450);
-  state.enemyHp -= totalAtk() * (combo ? 5 : 8);
-  hitFloat("ULTIMATE " + fmt(totalAtk() * (combo ? 5 : 8)), true);
+  const ultimateDamage = totalAtk() * (combo ? 5 : 8) * (combo ? meridianBonus(5, 0.15) : 1) * meridianBonus(0, 0.1);
+  applyQiDamage(ultimateDamage);
+  hitFloat("ULTIMATE " + fmt(ultimateDamage), true);
   if (state.enemyHp <= 0) enemyDefeated();
   updateHud();
 }
@@ -1690,6 +1805,12 @@ function spawnEnemy() {
       (state.stage === 50 ? 2.25 : 1),
   );
   state.enemyHp = state.enemyMax;
+  state.qiShield = 0;
+  state.qiShieldMax = 0;
+  state.qiShieldBroken = false;
+  state.qiShieldStun = 0;
+  state.qiShieldRegenTime = 0;
+  setupQiShield();
   $("enemyName").textContent = state.enemyName;
   $("enemy").classList.toggle("enemy-boss", state.stage === 50);
   $("bossClock").classList.toggle("hidden", state.stage !== 50);
@@ -1716,14 +1837,16 @@ let enemyAttackElapsed = 0;
 let heavyDamageArmed = false;
 function enemyDamage() {
   if (!state.battleActive) return;
+  if (state.qiShieldStun > 0) return;
   const boss = state.stage === 50;
   const enemyBase = 12 + state.zone * 7 + state.stage * 4 + state.realm * 5;
+  const governorBossMultiplier = meridianBonus(0, 0.1);
   const bossBase = boss ? 1.85 : 1;
   const trialFloor = state.trial ? state.trial.floor : 0;
   const trialBase = state.trial ? 18 + trialFloor * 6 : 1;
   const raw = state.trial
     ? trialBase
-    : enemyBase * bossBase * (0.85 + Math.random() * 0.35);
+    : enemyBase * bossBase * governorBossMultiplier * (0.85 + Math.random() * 0.35);
   const heavy = boss && (state.bossAttackCue || 3.2) < 0.35;
   const mitigated = Math.max(
     1,
@@ -1747,8 +1870,20 @@ function enemyDamage() {
   }
 }
 setInterval(() => {
-  const dt = 0.1,
+  const dt = 0.1 * (state.battleSpeed || 1),
     target = state.enemySerial;
+  if (state.qiShieldStun > 0) state.qiShieldStun = Math.max(0, state.qiShieldStun - dt);
+  if (state.qiShieldBroken) {
+    state.qiShieldRegenTime = Math.max(0, state.qiShieldRegenTime - dt);
+    if (state.qiShieldRegenTime <= 0) {
+      state.qiShieldBroken = false;
+      state.qiShield = state.qiShieldMax;
+      state.qiShieldStun = 0;
+      $("qiShieldWrap")?.classList.remove("shield-broken");
+      showCombatMessage("QI SHIELD RESTORED");
+    }
+  }
+  renderQiShield();
   if (!state.battleActive) {
     state.qi += qiGainPerSecond() * dt;
     updateHud();

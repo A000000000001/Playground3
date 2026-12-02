@@ -435,6 +435,41 @@ button {
     transition: width .2s
 }
 
+.qi-shield {
+    margin-top: 5px;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 5px;
+    color: #9cecff;
+    text-shadow: 0 0 7px #65d9ff99;
+    font-size: 8px;
+}
+.qi-shield.hidden { display: none; }
+.qi-shield-bar {
+    height: 5px;
+    border: 1px solid #70bdd0;
+    background: #17242b;
+    border-radius: 4px;
+    overflow: hidden;
+}
+.qi-shield-bar i {
+    display: block;
+    height: 100%;
+    width: 100%;
+    background: linear-gradient(90deg, #65a9cc, #baf4ff);
+    box-shadow: 0 0 8px #91efff;
+    transition: width .18s;
+}
+.qi-shield b { min-width: 54px; font-size: 7px; text-align: right; }
+.qi-shield.shield-broken {
+    color: #ff9c93;
+    text-shadow: 0 0 8px #d6534c;
+    animation: shieldBreakPulse .5s ease-in-out 2;
+}
+.qi-shield.shield-broken .qi-shield-bar i { background: #9f4b46; box-shadow: none; }
+@keyframes shieldBreakPulse { 50% { opacity: .45; transform: scale(.96); } }
+
 .hero-label {
     position: absolute;
     left: 10%;
