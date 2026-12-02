@@ -210,7 +210,6 @@ const state = {
   offlineLastClaim: Date.now(),
   offlineSilver: 0,
   offlineQi: 0,
-  trainingQty: 1,
   comboMode: "auto",
   tempering: {},
   perks: [0, 0, 0, 0, 0, 0],
@@ -391,7 +390,6 @@ try {
       if (key === "offlineLevels" || key === "offlineLastClaim") return;
       if (key in state) state[key] = savedFull[key];
     });
-    state.trainingQty = [1,10].includes(savedFull.trainingQty) ? savedFull.trainingQty : 1;
     const savedResonanceZones = Number(savedFull.resonanceZones);
     state.resonanceZones = Number.isFinite(savedResonanceZones)
       ? Math.max(0, Math.floor(savedResonanceZones))
@@ -416,6 +414,9 @@ try {
     state.meridianSparks = state.meridianSparks.map((sparks, i) => state.meridians[i] ? Math.min(1, sparks) : 0);
   }
 } catch (e) {}
+state.dungeonTier = Array.from({ length: 4 }, (_, i) =>
+  Math.max(1, Math.floor(Number(state.dungeonTier?.[i]) || 1)),
+);
 function persistFullSave() {
   try { localStorage.setItem("blade-samsara-save", JSON.stringify(state)); } catch (e) {}
   persistDaily(); persistAchievements(); persistPets(); persistOffline();
@@ -447,10 +448,17 @@ function effectiveTrainingLevel(i) {
   // Kept as the Silver level API. Gold is applied separately as a true multiplier.
   return state.training[i];
 }
+function silverTrainingEffect(i, level = state.training[i]) {
+  const perLevel = [5, 5, 0.01, 0.5, 1.8][i];
+  return level * perLevel * Math.pow(1.5, Math.floor(level / 25));
+}
 
+function goldTrainingEffect(i, level = state.goldTraining[i] || 0) {
+  const perLevel = { 0: 0.125, 1: 0.125, 2: 0.05, 3: 0.025, 4: 0.09 }[i] || 0;
+  return level * perLevel * Math.pow(1.5, Math.floor(level / 25));
+}
 function goldTrainingMultiplier(i) {
-  const lv = state.goldTraining[i] || 0;
-  return 1 + lv * ({ 0: 0.125, 1: 0.125, 2: 0.05, 3: 0.025, 4: 0.09 }[i] || 0);
+  return 1 + goldTrainingEffect(i);
 }
 function isRealm14() {
   return state.realm >= realms.length;
@@ -474,16 +482,16 @@ function meridianBonus(index, amount) {
   return 1 + amount * (state.meridianSparks[index] ? 2 : 1);
 }
 function realmBreakthroughRequirement(realm = state.realm) {
-  return Math.floor(350 * Math.pow(2.15, realm));
+  return Math.floor(350 * Math.pow(3.5, realm));
 }
 function realmStageRequirementLog10(realm = state.realm, tier = state.tier) {
   const progressionStep = realm >= realms.length ? state.realm14Increments : tier;
-  return Math.log10(realmBreakthroughRequirement(realm)) + progressionStep * Math.log10(1.5);
+  return Math.log10(realmBreakthroughRequirement(realm)) + progressionStep * Math.log10(2.25);
 }
 function realmStageRequirement(realm = state.realm, tier = state.tier) {
   const progressionStep = realm >= realms.length ? state.realm14Increments : tier;
   const baseRequirement = realmBreakthroughRequirement(realm);
-  const multiplier = Math.pow(1.5, progressionStep);
+  const multiplier = Math.pow(2.25, progressionStep);
   const requirement = baseRequirement * multiplier;
   return Number.isFinite(requirement) ? Math.floor(requirement) : Infinity;
 }
@@ -503,7 +511,7 @@ function zoneRequirementMet(realm = state.realm) {
 function totalAtk() {
   const methodBonus = { 1: 8, 2: 5, 3: 15, 4: 10 }[state.method] || 0;
   return (
-    ((25 + state.realm * 32) + state.training[0] * 5) *
+    ((25 + state.realm * 32) + silverTrainingEffect(0)) *
     realmMultiplier() *
     goldTrainingMultiplier(0) *
     (1 + (gearBonus("atk") + petBonus("atk") + methodBonus) / 100) *
@@ -513,7 +521,7 @@ function totalAtk() {
 }
 function maxHp() {
   return (
-    ((120 + state.realm * 140) + state.training[1] * 5) *
+    ((120 + state.realm * 140) + silverTrainingEffect(1)) *
     realmMultiplier() *
     goldTrainingMultiplier(1) *
     (1 +
@@ -546,8 +554,8 @@ function critStats() {
       (sum, p, i) => sum + (state.equippedArts.includes(i) && p === 2 ? 5 : 0),
       0,
     ),
-    baseChance = state.training[3] * 0.5 + (state.method === 3 ? 8 : 0) + artCrit;
-  const goldCritChance = state.goldTraining[3] * 2.5;
+    baseChance = silverTrainingEffect(3) + (state.method === 3 ? 8 : 0) + artCrit;
+  const goldCritChance = goldTrainingEffect(3) * 100;
   const finalChance = baseChance + goldCritChance;
   const overflow = Math.max(0, finalChance - 100);
   return {
@@ -558,7 +566,7 @@ function critStats() {
 }
 function attackInterval() {
   const attacksPerSecond =
-    1 + state.training[2] * 0.01 +
+    1 + silverTrainingEffect(2) +
     (state.method === 1 ? 0.04 : 0);
   const meridianSpeed = meridianBonus(1, 0.1);
   return Math.max(50, 1000 / (attacksPerSecond * goldTrainingMultiplier(2) * meridianSpeed));
@@ -571,7 +579,7 @@ function enemyRebirthMultiplier() {
 }
 function qiGainPerSecond() {
   return (
-    (1 + state.training[4] * 1.8) *
+    (1 + silverTrainingEffect(4)) *
     goldTrainingMultiplier(4) *
     realmMultiplier() *
     resonanceMultiplier() *
@@ -584,7 +592,7 @@ function cp() {
   return Math.floor(
     totalAtk() * 4 +
       maxHp() * 0.45 +
-      state.training[2] * 18 +
+      silverTrainingEffect(2) * 1800 +
       critStats().damage * 0.5 +
       state.equippedArts.reduce((s, i) => s + artsData[i][2] * 0.2, 0),
   );
@@ -923,19 +931,22 @@ function render() {
 function trainingHTML() {
   const crit = critStats();
   const stats = [["ATK",fmt(totalAtk())],["HP",fmt(maxHp())],["DPS",fmt(totalAtk()*(1000/attackInterval())*.925*(1+(crit.chance/100)*(crit.damage/100-1)))],["CRIT RATE",`${crit.chance.toFixed(1)}%`],["CRIT DMG",`${crit.damage.toFixed(1)}%`],["SPD",`${(1000/attackInterval()).toFixed(2)}x`]];
-  const subtabs = `<div class="subtabs"><button class="${state.trainingSub === "SILVER" ? "active" : ""}" onclick="setTrainingSub('SILVER')">SILVER TRAINING</button><button class="${state.trainingSub === "GOLD" ? "active" : ""}" onclick="setTrainingSub('GOLD')">GOLD MULTIPLIER</button></div><div class="item-actions" style="margin:8px 0"><button class="btn ${state.trainingQty === 1 ? "" : "secondary"}" onclick="setTrainingQty(1)">BUY ×1</button><button class="btn ${state.trainingQty === 10 ? "" : "secondary"}" onclick="setTrainingQty(10)">BUY ×10</button></div>`;
+  const subtabs = `<div class="subtabs"><button class="${state.trainingSub === "SILVER" ? "active" : ""}" onclick="setTrainingSub('SILVER')">SILVER TRAINING</button><button class="${state.trainingSub === "GOLD" ? "active" : ""}" onclick="setTrainingSub('GOLD')">GOLD MULTIPLIER</button></div>`;
   const effectValue = (i, level, gold = false) => {
-    const silverGains = [5, 5, 0.01, 0.5, 1.8];
     if (gold) {
+      const effect = goldTrainingEffect(i, level);
+      if (i === 3) return `+${(effect * 100).toFixed(1)}% Crit Rate`;
+      const multiplier = (1 + effect).toFixed(2);
       return i === 4
-        ? `×${(1 + level * 0.09).toFixed(2)} Qi/s multiplier`
-        : `×${(1 + level * (i === 2 ? 0.05 : i === 3 ? 0.025 : 0.125)).toFixed(2)} ${["ATK", "HP", "Attack Speed", "Crit Rate"][i]} multiplier`;
+        ? `×${multiplier} Qi/s multiplier`
+        : `×${multiplier} ${["ATK", "HP", "Attack Speed"][i]} multiplier`;
     }
-    if (i === 0) return `+${fmt(level * silverGains[i])} ATK`;
-    if (i === 1) return `+${fmt(level * silverGains[i])} HP`;
-    if (i === 2) return `+${(level * silverGains[i]).toFixed(2)}x Attack Speed`;
-    if (i === 3) return `+${(level * silverGains[i]).toFixed(1)}% Crit Rate`;
-    return `+${fmt(level * silverGains[i])} Qi/s`;
+    const effect = silverTrainingEffect(i, level);
+    if (i === 0) return `+${fmt(effect)} ATK`;
+    if (i === 1) return `+${fmt(effect)} HP`;
+    if (i === 2) return `+${effect.toFixed(2)}x Attack Speed`;
+    if (i === 3) return `+${effect.toFixed(1)}% Crit Rate`;
+    return `+${fmt(effect)} Qi/s`;
   };
   const silverRows = upgrades
     .map((u, i) => {
@@ -947,13 +958,23 @@ function trainingHTML() {
     .map((u, i) => {
       const lv = state.goldTraining[i];
       const cost = Math.floor(100 * Math.pow(1.22, lv));
-      return `<div class="card upgrade"><div><div class="name">Gold ${u[0]} <span class="muted">Lv. ${lv}</span></div><div class="effect">${effectValue(i, lv, true)} → <span class="gold">${effectValue(i, lv + 1, true)}</span></div><div class="milestone">Gold increases the training multiplier; Silver training remains additive.</div></div><button class="cost" onclick="buyGoldUpgrade(${i})" ${state.gold < cost ? "disabled" : ""}>${fmt(cost)} Gold</button></div>`;
+      return `<div class="card upgrade"><div><div class="name">Gold ${u[0]} <span class="muted">Lv. ${lv}</span></div><div class="effect">${effectValue(i, lv, true)} → <span class="gold">${effectValue(i, lv + 1, true)}</span></div><div class="milestone">Gold multiplier bonus increases by ×1.5 every 25 levels; Silver training remains additive.</div></div><button class="cost" onclick="buyGoldUpgrade(${i})" ${state.gold < cost ? "disabled" : ""}>${fmt(cost)} Gold</button></div>`;
     })
     .join("");
   return `<div class="stats">${stats.map(s=>`<div class="stat"><b>${s[1]}</b><small>${s[0]}</small></div>`).join("")}</div>${subtabs}${state.trainingSub === "SILVER" ? silverRows : goldRows}`;
 }
 function setTrainingSub(s){state.trainingSub=s;render()}
-function buyGoldUpgrade(i){const lv=state.goldTraining[i];const cost=Math.floor(100*Math.pow(1.22,lv));if(state.gold<cost)return toast("Not enough Gold");state.gold-=cost;state.goldTraining[i]++;render();toast(`Gold ${upgrades[i][0]} multiplier increased`) }
+function buyGoldUpgrade(i) {
+  const level = state.goldTraining[i];
+  const cost = Math.floor(100 * Math.pow(1.22, level));
+  if (state.gold < cost) return toast("Not enough Gold");
+  state.gold -= cost;
+  state.goldTraining[i]++;
+  const reachedMilestone = state.goldTraining[i] % 25 === 0;
+  persistFullSave();
+  render();
+  toast(`Gold ${upgrades[i][0]} multiplier increased${reachedMilestone ? " · milestone reached! ×1.5 bonus" : ""}`);
+}
 function artsHTML() {
   const tabs = `<div class="subtabs"><button class="${state.subtab === "ARTS" ? "active" : ""}" onclick="setSub('ARTS')">MARTIAL ARTS</button><button class="${state.subtab === "METHODS" ? "active" : ""}" onclick="setSub('METHODS')">CULTIVATION METHODS</button></div>`;
   return tabs + (state.subtab === "METHODS" ? methodListHTML() : artListHTML());
@@ -990,19 +1011,16 @@ function setSub(s) {
   state.subtab = s;
   render();
 }
-function setTrainingQty(q) { state.trainingQty = q === 10 ? 10 : 1; persistFullSave(); render(); }
 function buyUpgrade(i) {
-  const qty = state.trainingQty || 1;
-  let spent = 0, bought = 0;
-  for (let n = 0; n < qty; n++) {
-    const c = costs(i);
-    if (state.silver < c) break;
-    state.silver -= c; spent += c; state.training[i]++; bought++;
-  }
-  if (!bought) return toast("Not enough Silver");
-  addGuidedProgress(i === 0 ? "might" : "training", i === 0 ? state.training[i] : bought);
-  if (state.training[i] % 25 === 0) toast(`${upgrades[i][0]} milestone! x1.5 boost`);
-  persistFullSave(); render();
+  const cost = costs(i);
+  if (state.silver < cost) return toast("Not enough Silver");
+  state.silver -= cost;
+  state.training[i]++;
+  addGuidedProgress(i === 0 ? "might" : "training", i === 0 ? state.training[i] : 1);
+  const reachedMilestone = state.training[i] % 25 === 0;
+  persistFullSave();
+  render();
+  toast(`${upgrades[i][0]} upgraded for ${fmt(cost)} Silver${reachedMilestone ? " · milestone reached! x1.5 boost" : ""}`);
 }
 function unlockArt(i) {
   const c = (1 + i) * 100;
@@ -1303,14 +1321,14 @@ function realmHTML() {
       : `Every stage costs Qi; Peak also requires clearing Zone ${requiredClearedZone()}.`;
   const meridianNames = ["Governor", "Conception", "Thrusting", "Belt", "Yang Heel", "Yin Heel", "Yang Link", "Yin Link"];
   const meridianEffects = ["Boss damage +10%", "Attack and skill cooldown speed +10%", "Critical damage +12%", "Spirit Qi gain +15%", "Pet skill power +12%", "Sovereign Combo damage +15%", "Maximum HP +12%", "Attack power +12%"];
-  const meridianCosts = [100, 250, 600, 1500, 4000, 10000, 25000, 60000];
   const meridianHTML = `<div class="card"><div class="card-title">8-Meridian Chart</div><div class="item-desc">Open meridians in order. Unlocks and Karma Spark boosts persist across Reincarnation Cycles. Each Spark boost is optional and doubles that Meridian's passive.</div>${meridianNames.map((name, i) => {
     const previousOpen = i === 0 || state.meridians[i - 1] === 1;
     const open = state.meridians[i] === 1;
     const sparked = state.meridianSparks[i] === 1;
-    const cost = meridianCosts[i];
+    const cost = meridianOpenCost(i);
+    const sparkCost = meridianSparkCost(i);
     const affordable = state.qi >= cost && previousOpen;
-    return `<div class="item meridian-item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${name} <span class="tag">${open ? sparked ? "SPARKED" : "OPEN" : i + 1}</span></span><div class="meridian-actions"><button class="btn" onclick="openMeridian(${i})" ${open || !affordable ? "disabled" : ""}>${open ? "OPENED" : !previousOpen ? "LOCKED" : `OPEN · ${fmt(cost)} QI`}</button>${open ? `<button class="btn" onclick="sparkMeridian(${i})" ${sparked || state.karma < 1 ? "disabled" : ""}>${sparked ? "BOOSTED" : "BOOST · 1 ✦"}</button>` : ""}</div></div><div class="item-desc">${meridianEffects[i]}${sparked ? " · Spark-boosted" : ""}</div></div>`;
+    return `<div class="item meridian-item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${name} <span class="tag">${open ? sparked ? "SPARKED" : "OPEN" : i + 1}</span></span><div class="meridian-actions"><button class="btn" onclick="openMeridian(${i})" ${open || !affordable ? "disabled" : ""}>${open ? "OPENED" : !previousOpen ? "LOCKED" : `OPEN · ${fmt(cost)} QI`}</button>${open ? `<button class="btn" onclick="sparkMeridian(${i})" ${sparked || state.karma < sparkCost ? "disabled" : ""}>${sparked ? "BOOSTED" : `BOOST · ${fmt(sparkCost)} ✦`}</button>` : ""}</div></div><div class="item-desc">${meridianEffects[i]}${sparked ? " · Spark-boosted" : ""}</div></div>`;
   }).join("")}</div>`;
   const ladderRows = realms.map((name, i) => ({
     name,
@@ -1382,7 +1400,8 @@ function cycleHTML() {
   return `<div class="card"><div class="item-top"><span class="item-name">Past-Life Resonance</span><span class="tag">CYCLE ${state.cycle}</span></div><div class="item-desc">Gain a permanent +10% Spirit Qi multiplier for each zone cleared when you reincarnate.</div><div class="item-meta"><span>Resonance ×${resonanceMultiplier().toFixed(2)}</span><span>Karma Points ${fmt(state.karma)} ✦</span></div><div class="muted" style="margin-top:6px">Next reincarnation: +${(state.highestClearedZone * 10).toFixed(0)}% resonance from ${state.highestClearedZone} cleared zone${state.highestClearedZone === 1 ? "" : "s"}.</div><button class="btn" style="margin-top:10px" onclick="reincarnate()">⟳ REINCARNATE · EARN ${fmt(earned)} KARMA</button><button class="btn secondary" style="margin-top:10px" onclick="safeResetGame()">SAFE RESET GAME</button><div class="muted" style="margin-top:6px">Karma: ${fmt(stageKarma)} for cleared stages + ${fmt(zoneKarma)} Zone-clear bonus (50 per Zone).</div><div class="muted" style="margin-top:6px">Resets Stage, Silver, Spirit Qi, Training, and Realm. Arts, Methods, Gear, and perks remain.</div></div><div class="card"><div class="card-title">Offline Progress</div><div class="item-desc">Earn 10 Karma, accumulated Silver, and accumulated Spirit Qi per 2-hour level. Maximum 12 levels (24 hours).</div><div class="mastery"><div class="mastery-head"><span>Offline levels</span><span>${state.offlineLevels}/12 · ${state.offlineLevels * 10} Karma ready</span></div><div class="tierbar"><i style="width:${Math.min(100, state.offlineLevels / 12 * 100)}%"></i></div></div><button class="btn" style="margin-top:9px" onclick="claimOfflineKarma()" ${state.offlineLevels ? "" : "disabled"}>CLAIM KARMA · ${state.offlineLevels * 10} ✦</button></div><div class="card"><div class="card-title">Permanent Past-Life Perks</div>${names.map((n, i) => `<div class="item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${n} <span class="muted">Lv.${state.perks[i]}</span></span><button class="btn" onclick="buyPerk(${i})" ${state.karma < perkCost(i) ? "disabled" : ""}>${perkCost(i)} ✦</button></div><div class="item-desc">${desc[i]} · +${(state.perks[i] + 1) * 5}% per level</div></div>`).join("")}</div><div class="card"><div class="card-title">Cycle Record</div><div class="item-meta" style="margin-top:7px"><span>Highest Zone ${state.highestClearedZone}</span><span>Highest Realm ${realms[state.realm]}</span><span>Cycles ${state.cycle}</span></div></div>`;
 }
 function perkCost(i) {
-  return 3 + state.perks[i] * 4;
+  const level = Math.max(0, Number(state.perks[i]) || 0);
+  return Math.floor(8 * Math.pow(1.65, level));
 }
 function buyPerk(i) {
   const c = perkCost(i);
@@ -1430,11 +1449,18 @@ function spireGuardian(floor) {
     "Celestial Dragon",
   ][Math.floor((floor - 1) / 5) % 5];
 }
+function spireRealmMultiplier(floor) {
+  const realm = Math.max(0, Math.floor((Number(floor) || 1) / 5));
+  return Math.pow(2, realm);
+}
+function dungeonEnemyHealth(tier) {
+  return Math.floor((1800 + tier * 450) * Math.pow(1.16, tier - 1));
+}
 function dungeonReward(index, tier) {
   if (index === 0) return [`${fmt(Math.floor(2000 * Math.pow(2, tier - 1)))} Silver`];
   if (index === 1) return [`${fmt(Math.floor(150 * Math.pow(1.35, tier - 1)))} Gold`];
   if (index === 2) return [`${3 + tier} Pet Tickets`];
-  return [`${2 + Math.floor(tier / 3)} Summon Tickets`, `${5 + tier} Refine Shards`];
+  return [`${2 + Math.floor(tier / 3)} Equipment Tickets`, `${5 + tier} Refine Shards`];
 }
 function openTrials() {
   ensureDaily();
@@ -1446,22 +1472,17 @@ function openTrials() {
     ["Silver Vault", "A vault guardian protects a scaling Silver cache.", "Vault Keeper"],
     ["Gold Mine", "Defeat the mine sovereign for Gold used in summons.", "Mine Sovereign"],
     ["Spirit Beast Den", "Hunt spirit beasts for Pet Tickets.", "Spirit Behemoth"],
-    ["Forged Armory Trial", "Earn Summon Tickets and Refine Shards.", "Forge Guardian"],
+    ["Forged Armory Trial", "Earn Equipment Tickets and Refine Shards.", "Forge Guardian"],
   ];
   const dungeonCards = dungeons.map((d, i) => {
     const tier = state.dungeonTier[i];
     const used = state.daily.dungeonRuns[i] || 0;
     const remaining = Math.max(0, 3 - used);
     const rewards = dungeonReward(i, tier).join(" · ");
-    return `<div class="card dungeon-card"><div class="card-title">${d[0]} <span class="tag">TIER ${tier}</span></div><div class="item-desc">${d[1]}</div><div class="item-meta"><span>${d[2]} · ${fmt(Math.floor((700 + tier * 180) * Math.pow(1.12, tier - 1)))} HP</span><span>30 sec</span></div><div class="mastery"><div class="mastery-head"><span>Daily entries</span><span>${remaining}/3 remaining</span></div><div class="tierbar"><i style="width:${(remaining / 3) * 100}%"></i></div></div><div class="item-meta"><span>Win reward</span><b class="gold">${rewards}</b></div><div class="item-actions"><button class="btn secondary" aria-label="Lower tier" onclick="changeDungeonTier(${i},-1)" ${tier <= 1 ? "disabled" : ""}>−</button><button class="btn" onclick="startDungeon(${i})" ${remaining === 0 ? "disabled" : ""}>${remaining ? `ENTER · ${remaining} LEFT` : "DAILY ENTRIES USED"}</button><button class="btn secondary" aria-label="Raise tier" onclick="changeDungeonTier(${i},1)" ${tier >= 20 ? "disabled" : ""}>+</button></div></div>`;
+    return `<div class="card dungeon-card"><div class="card-title">${d[0]} <span class="tag">TIER ${tier}</span></div><div class="item-desc">${d[1]}</div><div class="item-meta"><span>${d[2]} · ${fmt(dungeonEnemyHealth(tier))} HP</span><span>30 sec</span></div><div class="mastery"><div class="mastery-head"><span>Daily entries</span><span>${remaining}/3 remaining</span></div><div class="tierbar"><i style="width:${(remaining / 3) * 100}%"></i></div></div><div class="item-meta"><span>Win reward</span><b class="gold">${rewards}</b></div><div class="item-actions"><button class="btn" onclick="startDungeon(${i})" ${remaining === 0 ? "disabled" : ""}>${remaining ? `ENTER TIER ${tier} · ${remaining} LEFT` : "DAILY ENTRIES USED"}</button></div></div>`;
   }).join("");
-  m.innerHTML = `<button class="modal-close" onclick="closeModal()">×</button><h2>Trials & Dungeons</h2><p class="muted">Timed boss battles. Each dungeon grants 3 entries per day; unused entries reset at local midnight. Higher tiers increase enemy health and rewards.</p><div class="card"><div class="card-title">Endless Spire <span class="tag">FLOOR ${floor}</span></div><div class="item-desc">${spireGuardian(floor)} · ${fmt(Math.floor((260 + floor * 55) * Math.pow(1.13, floor - 1)))} HP</div><div class="item-meta"><span>Reward: ${refine} Refine · ${art} Art Shards</span><span>30 seconds</span></div><button class="btn" style="margin-top:9px" onclick="startTrial()">ENTER SPIRE FLOOR ${floor}</button></div>${dungeonCards}`;
+  m.innerHTML = `<button class="modal-close" onclick="closeModal()">×</button><h2>Trials & Dungeons</h2><p class="muted">Timed boss battles. Each dungeon grants 3 entries per day; unused entries reset at local midnight. Defeat a dungeon boss to unlock its next tier; a loss leaves you on the same tier. Dungeons grow stronger each tier.</p><div class="card"><div class="card-title">Endless Spire <span class="tag">FLOOR ${floor}</span></div><div class="item-desc">${spireGuardian(floor)} · ${fmt(Math.floor((260 + floor * 55) * Math.pow(1.13, floor - 1)))} HP</div><div class="item-meta"><span>Reward: ${refine} Refine · ${art} Art Shards</span><span>30 seconds</span></div><button class="btn" style="margin-top:9px" onclick="startTrial()">ENTER SPIRE FLOOR ${floor}</button></div>${dungeonCards}`;
   $("modalBack").classList.add("open");
-}
-function changeDungeonTier(i, delta) {
-  if (i < 0 || i >= 4) return;
-  state.dungeonTier[i] = Math.max(1, Math.min(20, state.dungeonTier[i] + delta));
-  openTrials();
 }
 function closeModal() {
   if (state.trial) {
@@ -1485,6 +1506,7 @@ function startTrial(duel = false) {
     (duel
       ? 250 + floor * 80
       : (260 + floor * 55) * Math.pow(1.13, floor - 1)) *
+      spireRealmMultiplier(floor) *
       enemyRebirthMultiplier(),
   );
   state.enemyHp = state.enemyMax;
@@ -1549,7 +1571,7 @@ function startDungeon(index) {
   $("enemyName").textContent = names[index];
   $("enemy").classList.add("enemy-boss");
   state.enemyMax = Math.floor(
-    (700 + tier * 180) * Math.pow(1.12, tier - 1) * enemyRebirthMultiplier(),
+    dungeonEnemyHealth(tier) * realmMultiplier(),
   );
   state.enemyHp = state.enemyMax;
   state.qiShield = 0;
@@ -1574,11 +1596,18 @@ function finishDungeon(win) {
     if (trial.dungeon === 1) state.gold += Math.floor(150 * Math.pow(1.35, tier - 1));
     if (trial.dungeon === 2) state.petTickets += 3 + tier;
     if (trial.dungeon === 3) {
-      state.summonTickets += 2 + Math.floor(tier / 3);
+      state.equipmentTickets += 2 + Math.floor(tier / 3);
       state.refineShards += 5 + tier;
     }
-    toast(`Dungeon victory · ${dungeonReward(trial.dungeon, tier).join(" · ")}`);
-  } else toast("Dungeon ended · entry used · normal combat restored");
+    state.dungeonTier[trial.dungeon] = Math.max(
+      state.dungeonTier[trial.dungeon],
+      tier + 1,
+    );
+    persistFullSave();
+    toast(
+      `Dungeon victory · ${dungeonReward(trial.dungeon, tier).join(" · ")} · Tier ${state.dungeonTier[trial.dungeon]} unlocked`,
+    );
+  } else toast("Dungeon ended · entry used · tier unchanged · normal combat restored");
   spawnEnemy();
   render();
 }
@@ -1594,12 +1623,18 @@ function hitFloat(text, crit = false, target = "enemy") {
   $("arena").appendChild(f);
   setTimeout(() => f.remove(), 1000);
 }
-function openMeridian(index) {
+function meridianOpenCost(index) {
   const costs = [100, 250, 600, 1500, 4000, 10000, 25000, 60000];
+  const realmStep = Math.max(0, Number(state.realm) || 0);
+  const stageStep = Math.max(0, Number(state.tier) || 0);
+  const demigodStep = isRealm14() ? Math.max(0, Number(state.realm14Increments) || 0) : 0;
+  return Math.floor(costs[index] * Math.pow(3.5, realmStep) * Math.pow(2.25, stageStep) * Math.pow(2.25, demigodStep));
+}
+function openMeridian(index) {
   if (!Number.isInteger(index) || index < 0 || index > 7) return;
   if (state.meridians[index]) return toast("Meridian already open");
   if (index > 0 && !state.meridians[index - 1]) return toast("Open the previous Meridian first");
-  const cost = costs[index];
+  const cost = meridianOpenCost(index);
   if (state.qi < cost) return toast(`Requires ${fmt(cost)} Spirit Qi`);
   state.qi -= cost;
   state.meridians[index] = 1;
@@ -1608,12 +1643,20 @@ function openMeridian(index) {
   render();
   toast("Meridian opened · permanent passive active");
 }
+function meridianSparkCost(index) {
+  const realmStep = Math.max(0, Number(state.realm) || 0);
+  const stageStep = Math.max(0, Number(state.tier) || 0);
+  const cycleStep = Math.max(0, Number(state.cycle) || 0);
+  const demigodStep = isRealm14() ? Math.max(0, Number(state.realm14Increments) || 0) : 0;
+  return Math.max(1, Math.floor((1 + index) * Math.pow(1.5, realmStep) * Math.pow(1.35, stageStep + demigodStep + cycleStep)));
+}
 function sparkMeridian(index) {
   if (!Number.isInteger(index) || index < 0 || index > 7) return;
   if (!state.meridians[index]) return toast("Open this Meridian first");
   if (state.meridianSparks[index]) return toast("This Meridian is already Spark-boosted");
-  if (state.karma < 1) return toast("Requires 1 Karma Spark");
-  state.karma--;
+  const cost = meridianSparkCost(index);
+  if (state.karma < cost) return toast(`Requires ${cost} Karma Sparks`);
+  state.karma -= cost;
   state.meridianSparks[index] = 1;
   persistFullSave();
   render();
@@ -1635,7 +1678,11 @@ function setupQiShield() {
     state.qiShieldMax = Math.floor(
       (35 + floor * 22 + state.zone * 10) *
         (state.stage === 50 ? 2.2 : 1) *
-        enemyRebirthMultiplier(),
+        (state.trial?.dungeon !== undefined
+          ? realmMultiplier()
+          : state.trial
+            ? spireRealmMultiplier(floor) * enemyRebirthMultiplier()
+            : enemyRebirthMultiplier()),
     );
     state.qiShield = state.qiShieldMax;
     state.qiShieldBroken = false;
@@ -1965,11 +2012,19 @@ function enemyDamage() {
   const governorBossMultiplier = meridianBonus(0, 0.1);
   const bossBase = boss ? 1.85 : 1;
   const trialFloor = state.trial ? state.trial.floor : 0;
-  const trialBase = state.trial ? 18 + trialFloor * 6 : 1;
+  const trialBase = state.trial
+    ? state.trial.dungeon !== undefined
+      ? (28 + trialFloor * 9) * Math.pow(1.08, trialFloor - 1)
+      : 18 + trialFloor * 6
+    : 1;
   const raw = (state.trial
     ? trialBase
     : enemyBase * enemyRealmMultiplier * bossBase * governorBossMultiplier * (0.85 + Math.random() * 0.35)) *
-    enemyRebirthMultiplier();
+    (state.trial?.dungeon !== undefined
+      ? realmMultiplier()
+      : state.trial
+        ? spireRealmMultiplier(trialFloor) * enemyRebirthMultiplier()
+        : enemyRebirthMultiplier());
   const heavy = boss && (state.bossAttackCue || 3.2) < 0.35;
   const mitigated = Math.max(
     1,
