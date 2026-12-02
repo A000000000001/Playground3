@@ -1,3 +1,4 @@
+const SOVEREIGN_COMBO_COOLDOWN = 15;
 const fmt = (n) => {
   if (!Number.isFinite(n)) return "0";
   if (n < 1000) return Math.floor(n).toLocaleString("en-US");
@@ -219,6 +220,7 @@ const state = {
   lastArt: -1,
   lastArtAt: 0,
   comboHits: 0,
+  sovereignComboCooldown: 0,
   unlockedMethods: [0],
   method: 0,
   methodMastery: Array(5).fill(0),
@@ -391,6 +393,7 @@ try {
     state.meridians = Array.isArray(savedFull.meridians) ? Array.from({ length: 8 }, (_, i) => Math.max(0, Math.min(1, Math.floor(Number(savedFull.meridians[i]) || 0)))) : Array(8).fill(0);
     state.meridianSparks = Array.isArray(savedFull.meridianSparks) ? Array.from({ length: 8 }, (_, i) => Math.max(0, Math.floor(Number(savedFull.meridianSparks[i]) || 0))) : Array(8).fill(0);
     state.battleSpeed = savedFull.battleSpeed === 2 ? 2 : 1;
+    state.sovereignComboCooldown = Math.max(0, Math.min(SOVEREIGN_COMBO_COOLDOWN, Number(savedFull.sovereignComboCooldown) || 0));
     for (let i = 1; i < state.meridians.length; i++) {
       if (!state.meridians[i - 1]) state.meridians[i] = 0;
     }
@@ -679,14 +682,21 @@ function updateHud() {
   $("enemyHp").style.width =
     Math.max(0, (state.enemyHp / state.enemyMax) * 100) + "%";
   const comboEquipped = state.equippedArts.includes(0) && state.equippedArts.includes(1);
-  $("ultimate").style.setProperty("--charge", `${state.charge}%`);
-  $("ultimate").classList.toggle("ult-ready", state.charge >= 100 || comboEquipped);
+  const comboReady = comboEquipped && state.sovereignComboCooldown <= 0;
+  const ultimateReady = !comboEquipped && state.charge >= 100;
+  const comboProgress = 100 * (1 - state.sovereignComboCooldown / SOVEREIGN_COMBO_COOLDOWN);
+  $("ultimate").style.setProperty("--charge", `${comboEquipped ? comboProgress : state.charge}%`);
+  $("ultimate").classList.toggle("ult-ready", comboReady || ultimateReady);
   $("ultimate").title = comboEquipped
-    ? "Trigger Sovereign Combo"
-    : state.charge >= 100
+    ? comboReady
+      ? `Sovereign Combo ready · ${SOVEREIGN_COMBO_COOLDOWN}s cooldown`
+      : `Sovereign Combo · Ready in ${state.sovereignComboCooldown.toFixed(1)}s`
+    : ultimateReady
       ? "Trigger Abyssal Ultimate"
       : "Abyssal Ultimate charging";
   $("ultimate").setAttribute("aria-label", $("ultimate").title);
+  $("ultimate").querySelector("span").textContent =
+    comboEquipped && !comboReady ? Math.ceil(state.sovereignComboCooldown) : "✦";
   $("autoBtn").textContent = `AUTO/COMBO: ${state.auto ? "ON" : "OFF"}`;
   $("battleBtn").textContent = `BATTLE: ${state.battleActive ? "ON" : "OFF"}`;
   $("battleBtn").classList.toggle("battle-paused", !state.battleActive);
@@ -1747,10 +1757,17 @@ function enemyDefeated() {
   spawnEnemy();
   updateHud();
 }
-function castUltimate(combo = false) {
+function castUltimate(combo = false, notify = false) {
   if (!state.battleActive) return;
+  if (combo && state.sovereignComboCooldown > 0) {
+    if (notify) toast(`Sovereign Combo ready in ${state.sovereignComboCooldown.toFixed(1)}s`);
+    return;
+  }
   if (!combo && state.charge < 100) return toast("Ultimate is still charging");
-  if (!combo) state.charge = 0;
+  if (combo) {
+    state.sovereignComboCooldown = SOVEREIGN_COMBO_COOLDOWN;
+    persistFullSave();
+  } else state.charge = 0;
   const b = $("banner"),
     slash = $("slash");
   b.textContent = combo ? "SOVEREIGN COMBO" : "ABYSSAL ULTIMATE";
@@ -1778,7 +1795,7 @@ function toggleAuto() {
 function triggerUltimateOrCombo() {
   if (!state.battleActive) return toast("Battle is paused");
   if (state.equippedArts.includes(0) && state.equippedArts.includes(1)) {
-    castUltimate(true);
+    castUltimate(true, true);
     return;
   }
   castUltimate();
@@ -1847,13 +1864,14 @@ function enemyDamage() {
   if (state.qiShieldStun > 0) return;
   const boss = state.stage === 50;
   const enemyBase = 12 + state.zone * 7 + state.stage * 4 + state.realm * 5;
+  const lateZoneMultiplier = Math.pow(1.075, Math.max(0, state.zone - 1));
   const governorBossMultiplier = meridianBonus(0, 0.1);
   const bossBase = boss ? 1.85 : 1;
   const trialFloor = state.trial ? state.trial.floor : 0;
   const trialBase = state.trial ? 18 + trialFloor * 6 : 1;
   const raw = state.trial
     ? trialBase
-    : enemyBase * bossBase * governorBossMultiplier * (0.85 + Math.random() * 0.35);
+    : enemyBase * lateZoneMultiplier * bossBase * governorBossMultiplier * (0.85 + Math.random() * 0.35);
   const heavy = boss && (state.bossAttackCue || 3.2) < 0.35;
   const mitigated = Math.max(
     1,
@@ -1919,6 +1937,7 @@ setInterval(() => {
     }
   }
   state.artCooldowns = state.artCooldowns.map((cd) => Math.max(0, cd - dt));
+  state.sovereignComboCooldown = Math.max(0, state.sovereignComboCooldown - dt);
   const deployedPet = state.activePet !== null && state.ownedPets.some((pet) => pet.index === state.activePet);
   if (deployedPet) {
     state.petSkillCooldown = Math.max(0, state.petSkillCooldown - dt);
@@ -1959,7 +1978,8 @@ setInterval(() => {
     }
   }
   enemyAttackElapsed += dt * 1000;
-  const enemyInterval = state.trial ? 1200 : state.stage === 50 ? 900 : 1500;
+  const zoneEnemyInterval = Math.max(700, 1500 - Math.max(0, state.zone - 1) * 12);
+  const enemyInterval = state.trial ? 1200 : state.stage === 50 ? 900 : zoneEnemyInterval;
   if (enemyAttackElapsed >= enemyInterval) {
     enemyAttackElapsed -= enemyInterval;
     enemyDamage();
