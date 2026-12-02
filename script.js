@@ -450,7 +450,7 @@ function isRealm14() {
 }
 function playerRealmName() {
   return isRealm14()
-    ? `Realm 14${state.realm14Increments > 0 ? ` +${state.realm14Increments}` : ""}`
+    ? `Demigod${state.realm14Increments > 0 ? ` +${state.realm14Increments}` : ""}`
     : realms[Math.min(state.realm, realms.length - 1)] || realms[realms.length - 1];
 }
 function realmStageName() {
@@ -1257,20 +1257,20 @@ function realmHTML() {
       : Math.pow(2, state.realm + 1);
   const ready = state.qi >= qiReq && (!atRealmPeak || zoneOk);
   const actionLabel = realm14
-    ? `ADVANCE REALM 14 · ${fmt(qiReq)} QI`
+    ? `ADVANCE DEMIGOD · ${fmt(qiReq)} QI`
     : atRealmPeak
       ? `ADVANCE REALM · ${fmt(qiReq)} QI`
       : `ADVANCE TO ${["Mid", "Peak"][state.tier]} · ${fmt(qiReq)} QI`;
   const stageLabel = realmStageName();
   const realmDescription = realm14
-    ? "A new path beyond the Transcendent realm, strengthened by steady +1 advances."
+    ? "The stage-free realm beyond Transcendent, strengthened by steady +1 advances."
     : realmDesc[Math.min(state.realm, realms.length - 1)];
   const multiplierDescription = realm14
-    ? `Each Realm 14 +1 increases the multiplier by 0.33%. Next multiplier: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain.`
+    ? `Each Demigod +1 increases the multiplier by 0.33%. Next multiplier: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain.`
     : `Realm stage bonus: ${["Early ×1.00", "Mid ×1.25", "Peak ×1.50"][state.tier]}. Next multiplier: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain.`;
-  const advancementTitle = realm14 ? "Realm 14 Advancement" : atRealmPeak ? "Next Realm Requirements" : "Stage Advancement";
+  const advancementTitle = realm14 ? "Demigod Advancement" : atRealmPeak ? "Next Realm Requirements" : "Stage Advancement";
   const advancementNote = realm14
-    ? "Realm 14 has no Early, Mid, or Peak stages. Each breakthrough advances its +1 progression."
+    ? "Demigod has no Early, Mid, or Peak stages. Each breakthrough advances its +1 progression."
     : atRealmPeak
       ? `Clear Zone ${requiredClearedZone()} and spend Spirit Qi to enter the next Realm.`
       : `Every stage costs Qi; Peak also requires clearing Zone ${requiredClearedZone()}.`;
@@ -1292,12 +1292,12 @@ function realmHTML() {
     multiplier: Math.pow(2, i) * (i === state.realm && !realm14 ? 1 + state.tier * 0.25 : 1),
   }));
   ladderRows.push({
-    name: `Realm 14${realm14 && state.realm14Increments > 0 ? ` +${state.realm14Increments}` : ""}`,
+    name: `Demigod${realm14 && state.realm14Increments > 0 ? ` +${state.realm14Increments}` : ""}`,
     description: "A stage-free progression beyond the Transcendent realm.",
     index: realms.length,
     multiplier: realm14 ? currentMultiplier : Math.pow(2, realms.length),
   });
-  return `<div class="card realm-current"><div class="realm-emblem">☯</div><div style="flex:1"><div class="item-name">${playerRealmName()}${stageLabel ? ` · ${stageLabel}` : ""}</div><div class="item-desc">${realmDescription}</div><div class="mastery"><div class="mastery-head"><span>Realm advancement</span><span>${atRealmPeak ? zoneOk ? `Zone ${requiredClearedZone()} cleared` : `Clear Zone ${requiredClearedZone()} to advance` : `${realm14 ? "Realm 14 +1" : "Stage"} advancement · ${fmt(qiReq)} Spirit Qi`}</span></div><div class="tierbar"><i style="width:${Math.min(100, (state.qi / qiReq) * 100)}%"></i></div></div></div></div><div class="card"><div class="card-title">Cultivation Multipliers</div><div class="item-meta" style="margin:8px 0"><span>ATK <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>HP <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>Qi Gain <b class="gold">×${currentMultiplier.toFixed(2)}</b></span></div><div class="item-desc">${multiplierDescription}</div></div><div class="card"><div class="card-title">${advancementTitle}</div><div class="item-meta" style="margin:8px 0"><span>Spirit Qi: <b class="gold">${fmt(state.qi)} / ${fmt(qiReq)}</b></span>${atRealmPeak ? `<span>Clear Zone ${requiredClearedZone()}: <b class="${zoneOk ? "green" : "red"}">${zoneOk ? "Complete" : "Required"}</b></span>` : `<span>${advancementNote}</span>`}</div><button class="btn" onclick="breakthrough()" ${ready ? "" : "disabled"}>${actionLabel}</button><div class="muted" style="margin-top:6px">${advancementNote}</div></div><div class="card"><div class="card-title">Cultivation Ladder <span class="muted">Realm 1–13 · Early / Mid / Peak, then stage-free Realm 14</span></div><div class="ladder">${ladderRows.map((row) => `<div class="realm-row ${row.index === state.realm ? "current" : ""}"><span class="num">${String(row.index + 1).padStart(2, "0")}</span><span style="flex:1"><b>${row.name}</b><br><span class="muted">${row.description}</span></span><span class="tag">×${row.multiplier.toFixed(2)}</span></div>`).join("")}</div></div>${meridianHTML}`;
+  return `<div class="card realm-current"><div class="realm-emblem">☯</div><div style="flex:1"><div class="item-name">${playerRealmName()}${stageLabel ? ` · ${stageLabel}` : ""}</div><div class="item-desc">${realmDescription}</div><div class="mastery"><div class="mastery-head"><span>Realm advancement</span><span>${atRealmPeak ? zoneOk ? `Zone ${requiredClearedZone()} cleared` : `Clear Zone ${requiredClearedZone()} to advance` : `${realm14 ? "Demigod +1" : "Stage"} advancement · ${fmt(qiReq)} Spirit Qi required`}</span></div><div class="tierbar"><i style="width:${Math.min(100, (state.qi / qiReq) * 100)}%"></i></div></div></div></div><div class="card"><div class="card-title">Cultivation Multipliers</div><div class="item-meta" style="margin:8px 0"><span>ATK <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>HP <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>Qi Gain <b class="gold">×${currentMultiplier.toFixed(2)}</b></span></div><div class="item-desc">${multiplierDescription}</div></div><div class="card"><div class="card-title">${advancementTitle}</div><div class="item-meta" style="margin:8px 0"><span>Qi (current / required): <b class="gold">${fmt(state.qi)} / ${fmt(qiReq)}</b></span>${atRealmPeak ? `<span>Clear Zone ${requiredClearedZone()}: <b class="${zoneOk ? "green" : "red"}">${zoneOk ? "Complete" : "Required"}</b></span>` : `<span>${advancementNote}</span>`}</div><button class="btn" onclick="breakthrough()" ${ready ? "" : "disabled"}>${actionLabel}</button><div class="muted" style="margin-top:6px">${advancementNote}</div></div><div class="card"><div class="card-title">Cultivation Ladder <span class="muted">Realm 1–13 · Early / Mid / Peak, then stage-free Demigod</span></div><div class="ladder">${ladderRows.map((row) => `<div class="realm-row ${row.index === state.realm ? "current" : ""}"><span class="num">${String(row.index + 1).padStart(2, "0")}</span><span style="flex:1"><b>${row.name}</b><br><span class="muted">${row.description}</span></span><span class="tag">×${row.multiplier.toFixed(2)}</span></div>`).join("")}</div></div>${meridianHTML}`;
 }
 function breakthrough() {
   const realm14 = isRealm14();
