@@ -182,6 +182,7 @@ const state = {
   silver: 140,
   gold: 0,
   zone: 1,
+  highestClearedZone: 0,
   stage: 1,
   realm: 0,
   tier: 0,
@@ -1181,14 +1182,12 @@ function breakthrough() {
     `Breakthrough! ${realms[state.realm]} ${["Early", "Mid", "Peak"][state.tier]}`,
   );
 }
+function karmaEarned() {
+  return state.highestClearedZone;
+}
 function cycleHTML() {
   updateOfflineLevels();
-  const earned = Math.max(
-    1,
-    Math.floor(
-      (state.zone * 10 + state.stage) * 0.3 + state.realm * 3 + state.cycle,
-    ),
-  );
+  const earned = karmaEarned();
   const names = [
     "Pure Qi Vein",
     "Iron Marrow",
@@ -1219,19 +1218,9 @@ function buyPerk(i) {
   toast("Past-life insight gained");
 }
 function reincarnate() {
-  if (
-    state.zone === 1 &&
-    state.stage === 1 &&
-    state.realm === 0 &&
-    state.kills < 20
-  )
-    return toast("Reach a higher stage before reincarnating");
-  const earned = Math.max(
-    1,
-    Math.floor(
-      (state.zone * 10 + state.stage) * 0.3 + state.realm * 3 + state.cycle,
-    ),
-  );
+  if (state.highestClearedZone < 5)
+    return toast("Clear Zone 5 before reincarnating");
+  const earned = karmaEarned();
   if (
     !confirm(
       `Begin a new cycle? You will earn ${earned} Karma Sparks. Run progress will reset.`,
@@ -1241,6 +1230,7 @@ function reincarnate() {
   state.karma += earned;
   state.cycle++;
   state.zone = 1;
+  state.highestClearedZone = 0;
   state.stage = 1;
   state.realm = 0;
   state.tier = 0;
@@ -1551,6 +1541,8 @@ function enemyDefeated() {
     addGuidedProgress("bosses");
     addGuidedProgress("zones");
     addAchievementProgress("zones");
+    const clearedZone = state.zone;
+    state.highestClearedZone = Math.max(state.highestClearedZone, clearedZone);
     state.zone++;
     state.stage = 1;
     state.realmBoss = true;
