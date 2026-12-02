@@ -450,9 +450,12 @@ function silverTrainingEffect(i, level = state.training[i]) {
   return level * perLevel * Math.pow(1.5, Math.floor(level / 25));
 }
 
+function goldTrainingEffect(i, level = state.goldTraining[i] || 0) {
+  const perLevel = { 0: 0.125, 1: 0.125, 2: 0.05, 3: 0.025, 4: 0.09 }[i] || 0;
+  return level * perLevel * Math.pow(1.5, Math.floor(level / 25));
+}
 function goldTrainingMultiplier(i) {
-  const lv = state.goldTraining[i] || 0;
-  return 1 + lv * ({ 0: 0.125, 1: 0.125, 2: 0.05, 3: 0.025, 4: 0.09 }[i] || 0);
+  return 1 + goldTrainingEffect(i);
 }
 function isRealm14() {
   return state.realm >= realms.length;
@@ -549,7 +552,7 @@ function critStats() {
       0,
     ),
     baseChance = silverTrainingEffect(3) + (state.method === 3 ? 8 : 0) + artCrit;
-  const goldCritChance = state.goldTraining[3] * 2.5;
+  const goldCritChance = goldTrainingEffect(3) * 100;
   const finalChance = baseChance + goldCritChance;
   const overflow = Math.max(0, finalChance - 100);
   return {
@@ -928,9 +931,12 @@ function trainingHTML() {
   const subtabs = `<div class="subtabs"><button class="${state.trainingSub === "SILVER" ? "active" : ""}" onclick="setTrainingSub('SILVER')">SILVER TRAINING</button><button class="${state.trainingSub === "GOLD" ? "active" : ""}" onclick="setTrainingSub('GOLD')">GOLD MULTIPLIER</button></div>`;
   const effectValue = (i, level, gold = false) => {
     if (gold) {
+      const effect = goldTrainingEffect(i, level);
+      if (i === 3) return `+${(effect * 100).toFixed(1)}% Crit Rate`;
+      const multiplier = (1 + effect).toFixed(2);
       return i === 4
-        ? `×${(1 + level * 0.09).toFixed(2)} Qi/s multiplier`
-        : `×${(1 + level * (i === 2 ? 0.05 : i === 3 ? 0.025 : 0.125)).toFixed(2)} ${["ATK", "HP", "Attack Speed", "Crit Rate"][i]} multiplier`;
+        ? `×${multiplier} Qi/s multiplier`
+        : `×${multiplier} ${["ATK", "HP", "Attack Speed"][i]} multiplier`;
     }
     const effect = silverTrainingEffect(i, level);
     if (i === 0) return `+${fmt(effect)} ATK`;
@@ -949,13 +955,23 @@ function trainingHTML() {
     .map((u, i) => {
       const lv = state.goldTraining[i];
       const cost = Math.floor(100 * Math.pow(1.22, lv));
-      return `<div class="card upgrade"><div><div class="name">Gold ${u[0]} <span class="muted">Lv. ${lv}</span></div><div class="effect">${effectValue(i, lv, true)} → <span class="gold">${effectValue(i, lv + 1, true)}</span></div><div class="milestone">Gold increases the training multiplier; Silver training remains additive.</div></div><button class="cost" onclick="buyGoldUpgrade(${i})" ${state.gold < cost ? "disabled" : ""}>${fmt(cost)} Gold</button></div>`;
+      return `<div class="card upgrade"><div><div class="name">Gold ${u[0]} <span class="muted">Lv. ${lv}</span></div><div class="effect">${effectValue(i, lv, true)} → <span class="gold">${effectValue(i, lv + 1, true)}</span></div><div class="milestone">Gold multiplier bonus increases by ×1.5 every 25 levels; Silver training remains additive.</div></div><button class="cost" onclick="buyGoldUpgrade(${i})" ${state.gold < cost ? "disabled" : ""}>${fmt(cost)} Gold</button></div>`;
     })
     .join("");
   return `<div class="stats">${stats.map(s=>`<div class="stat"><b>${s[1]}</b><small>${s[0]}</small></div>`).join("")}</div>${subtabs}${state.trainingSub === "SILVER" ? silverRows : goldRows}`;
 }
 function setTrainingSub(s){state.trainingSub=s;render()}
-function buyGoldUpgrade(i){const lv=state.goldTraining[i];const cost=Math.floor(100*Math.pow(1.22,lv));if(state.gold<cost)return toast("Not enough Gold");state.gold-=cost;state.goldTraining[i]++;render();toast(`Gold ${upgrades[i][0]} multiplier increased`) }
+function buyGoldUpgrade(i) {
+  const level = state.goldTraining[i];
+  const cost = Math.floor(100 * Math.pow(1.22, level));
+  if (state.gold < cost) return toast("Not enough Gold");
+  state.gold -= cost;
+  state.goldTraining[i]++;
+  const reachedMilestone = state.goldTraining[i] % 25 === 0;
+  persistFullSave();
+  render();
+  toast(`Gold ${upgrades[i][0]} multiplier increased${reachedMilestone ? " · milestone reached! ×1.5 bonus" : ""}`);
+}
 function artsHTML() {
   const tabs = `<div class="subtabs"><button class="${state.subtab === "ARTS" ? "active" : ""}" onclick="setSub('ARTS')">MARTIAL ARTS</button><button class="${state.subtab === "METHODS" ? "active" : ""}" onclick="setSub('METHODS')">CULTIVATION METHODS</button></div>`;
   return tabs + (state.subtab === "METHODS" ? methodListHTML() : artListHTML());
