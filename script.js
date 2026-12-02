@@ -1448,6 +1448,10 @@ function spireGuardian(floor) {
     "Celestial Dragon",
   ][Math.floor((floor - 1) / 5) % 5];
 }
+function spireRealmMultiplier(floor) {
+  const realm = Math.max(0, Math.floor((Number(floor) || 1) / 5));
+  return Math.pow(2, realm);
+}
 function dungeonEnemyHealth(tier) {
   return Math.floor((1800 + tier * 450) * Math.pow(1.16, tier - 1));
 }
@@ -1501,6 +1505,7 @@ function startTrial(duel = false) {
     (duel
       ? 250 + floor * 80
       : (260 + floor * 55) * Math.pow(1.13, floor - 1)) *
+      spireRealmMultiplier(floor) *
       enemyRebirthMultiplier(),
   );
   state.enemyHp = state.enemyMax;
@@ -1660,7 +1665,9 @@ function setupQiShield() {
         (state.stage === 50 ? 2.2 : 1) *
         (state.trial?.dungeon !== undefined
           ? realmMultiplier()
-          : enemyRebirthMultiplier()),
+          : state.trial
+            ? spireRealmMultiplier(floor) * enemyRebirthMultiplier()
+            : enemyRebirthMultiplier()),
     );
     state.qiShield = state.qiShieldMax;
     state.qiShieldBroken = false;
@@ -2000,7 +2007,9 @@ function enemyDamage() {
     : enemyBase * enemyRealmMultiplier * bossBase * governorBossMultiplier * (0.85 + Math.random() * 0.35)) *
     (state.trial?.dungeon !== undefined
       ? realmMultiplier()
-      : enemyRebirthMultiplier());
+      : state.trial
+        ? spireRealmMultiplier(trialFloor) * enemyRebirthMultiplier()
+        : enemyRebirthMultiplier());
   const heavy = boss && (state.bossAttackCue || 3.2) < 0.35;
   const mitigated = Math.max(
     1,
