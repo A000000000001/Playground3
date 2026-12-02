@@ -1863,7 +1863,8 @@ function enemyDamage() {
   if (!state.battleActive) return;
   if (state.qiShieldStun > 0) return;
   const boss = state.stage === 50;
-  const enemyBase = 12 + state.zone * 7 + state.stage * 4 + state.realm * 5;
+  const enemyBase = (19 + state.stage * 4) * state.zone;
+  const enemyRealmMultiplier = realmMultiplier();
   const lateZoneMultiplier = Math.pow(1.075, Math.max(0, state.zone - 1));
   const governorBossMultiplier = meridianBonus(0, 0.1);
   const bossBase = boss ? 1.85 : 1;
@@ -1871,7 +1872,7 @@ function enemyDamage() {
   const trialBase = state.trial ? 18 + trialFloor * 6 : 1;
   const raw = state.trial
     ? trialBase
-    : enemyBase * lateZoneMultiplier * bossBase * governorBossMultiplier * (0.85 + Math.random() * 0.35);
+    : enemyBase * enemyRealmMultiplier * lateZoneMultiplier * bossBase * governorBossMultiplier * (0.85 + Math.random() * 0.35);
   const heavy = boss && (state.bossAttackCue || 3.2) < 0.35;
   const mitigated = Math.max(
     1,
