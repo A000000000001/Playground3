@@ -41,6 +41,7 @@
                 </div>
                 <div class="enemy-label"><span id="enemyName">Ashen Wolf</span>
                     <div class="enemy-hp"><i id="enemyHp"></i></div>
+                    <div class="qi-shield hidden" id="qiShieldWrap"><span>QI SHIELD</span><div class="qi-shield-bar"><i id="qiShieldHp"></i></div><b id="qiShieldValue">0 / 0</b></div>
                 </div>
             </div>
             <div class="fighter hero" id="hero">
@@ -70,6 +71,7 @@
                 <div class="ultimate-wrap">
                     <button class="auto" id="battleBtn" onclick="toggleBattle()">BATTLE: ON</button>
                     <button class="auto" id="autoBtn" onclick="toggleAuto()">AUTO: ON</button>
+                    <button class="auto" id="speedBtn" onclick="toggleBattleSpeed()">SPEED: 1X</button>
                     <button class="auto" id="comboBtn" onclick="setComboMode(state.comboMode === 'auto' ? 'manual' : state.comboMode === 'manual' ? 'off' : 'auto')">COMBO: AUTO</button>
                     <button class="auto" id="manualComboBtn" onclick="triggerCombo()">TRIGGER COMBO</button>
                     <div class="ultimate" id="ultimate" onclick="castUltimate()"><span>✦</span></div>
