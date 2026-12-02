@@ -254,6 +254,13 @@ const state = {
   summonTickets: 3,
   activePet: null,
   ownedPets: [],
+  meridians: Array(8).fill(0),
+  battleSpeed: 1,
+  qiShield: 0,
+  qiShieldMax: 0,
+  qiShieldBroken: false,
+  qiShieldStun: 0,
+  qiShieldRegenTime: 0,
 };
 const guidedQuests = [
   { type: "foes", name: "Foe Hunter", goal: 10, scale: 5, description: (goal) => `Defeat ${goal} enemies` },
@@ -379,6 +386,8 @@ try {
     });
     state.trainingQty = [1,10].includes(savedFull.trainingQty) ? savedFull.trainingQty : 1;
     state.comboMode = ["manual","auto","off"].includes(savedFull.comboMode) ? savedFull.comboMode : "auto";
+    state.meridians = Array.isArray(savedFull.meridians) ? Array.from({ length: 8 }, (_, i) => Math.max(0, Math.min(1, Math.floor(Number(savedFull.meridians[i]) || 0)))) : Array(8).fill(0);
+    state.battleSpeed = savedFull.battleSpeed === 2 ? 2 : 1;
   }
 } catch (e) {}
 function persistFullSave() {
@@ -1193,6 +1202,16 @@ function realmHTML() {
   const actionLabel = atRealmPeak
     ? state.realm < realms.length - 1 ? `ADVANCE REALM · ${fmt(qiReq)} QI` : "TRANSCENDENT PEAK"
     : `ADVANCE TO ${["Mid", "Peak"][state.tier]} · ${fmt(qiReq)} QI`;
+  const meridianNames = ["Governor", "Conception", "Thrusting", "Belt", "Yang Heel", "Yin Heel", "Yang Link", "Yin Link"];
+  const meridianBonus = ["Boss DMG +10%", "Skill Cooldown/Speed +10%", "Crit DMG +12%", "Spirit Qi +15%", "Pet Skill Power +12%", "Sovereign Combo DMG +15%", "HP +12%", "ATK +12%"];
+  const meridianCosts = [100, 250, 600, 1500, 4000, 10000, 25000, 60000];
+  const meridianHTML = `<div class="card"><div class="card-title">8-Meridian Chart</div><div class="item-desc">Open meridians in order. Unlocked meridians remain permanent across Reincarnation Cycles.</div>${meridianNames.map((name, i) => {
+    const previousOpen = i === 0 || state.meridians[i - 1] === 1;
+    const open = state.meridians[i] === 1;
+    const cost = meridianCosts[i];
+    const affordable = state.qi >= cost && previousOpen;
+    return `<div class="item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${name} <span class="tag">${open ? "OPEN" : i + 1}</span></span><button class="btn" onclick="openMeridian(${i})" ${open || !affordable ? "disabled" : ""}>${open ? "PERMANENT" : !previousOpen ? "LOCKED" : `${fmt(cost)} QI + 1 ✦`}</button></div><div class="item-desc">${meridianBonus[i]}</div></div>`;
+  }).join("")}</div>`;
   return `<div class="card realm-current"><div class="realm-emblem">☯</div><div style="flex:1"><div class="item-name">${realms[state.realm]} · ${["Early", "Mid", "Peak"][state.tier]}</div><div class="item-desc">${realmDesc[state.realm]}</div><div class="mastery"><div class="mastery-head"><span>Realm advancement</span><span>${atRealmPeak ? zoneOk ? `Zone ${requiredClearedZone()} cleared` : `Clear Zone ${requiredClearedZone()} to advance` : `Stage advancement · ${fmt(qiReq)} Spirit Qi`}</span></div><div class="tierbar"><i style="width:${Math.min(100, (state.qi / qiReq) * 100)}%"></i></div></div></div></div><div class="card"><div class="card-title">Cultivation Multipliers</div><div class="item-meta" style="margin:8px 0"><span>ATK <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>HP <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>Qi Gain <b class="gold">×${currentMultiplier.toFixed(2)}</b></span></div><div class="item-desc">Realm stage bonus: ${["Early ×1.00", "Mid ×1.25", "Peak ×1.50"][state.tier]}. ${nextMultiplier === null ? "Maximum realm multiplier reached." : `Next stage multiplier: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain`}</div></div><div class="card"><div class="card-title">${atRealmPeak ? "Next Realm Requirements" : "Stage Advancement"}</div>${atRealmPeak ? `<div class="item-meta" style="margin:8px 0"><span>Spirit Qi: <b class="gold">${fmt(state.qi)} / ${fmt(qiReq)}</b></span><span>Clear Zone ${requiredClearedZone()}: <b class="${zoneOk ? "green" : "red"}">${zoneOk ? "Complete" : "Required"}</b></span></div>` : `<div class="item-meta" style="margin:8px 0"><span>Spirit Qi: <b class="gold">${fmt(state.qi)} / ${fmt(qiReq)}</b></span><span>Every stage costs Qi; Peak also requires clearing Zone ${requiredClearedZone()}.</span></div>`}<button class="btn" onclick="breakthrough()" ${ready && (atRealmPeak && state.realm === realms.length - 1) ? "disabled" : ready ? "" : "disabled"}>${actionLabel}</button><div class="muted" style="margin-top:6px">${atRealmPeak ? "Realm breakthroughs consume Spirit Qi and permanently strengthen your cultivation." : "Stage advancement increases your ATK, HP, and Qi gain multipliers."}</div></div><div class="card"><div class="card-title">Cultivation Ladder <span class="muted">${realms.length} Realms · Early / Mid / Peak</span></div><div class="ladder">${realms.map((r, i) => `<div class="realm-row ${i === state.realm ? "current" : ""}"><span class="num">${String(i + 1).padStart(2, "0")}</span><span style="flex:1"><b>${r}</b><br><span class="muted">${realmDesc[i]}</span></span><span class="tag">×${(Math.pow(2, i) * (i === state.realm ? 1 + state.tier * 0.25 : 1)).toFixed(2)}</span></div>`).join("")}</div></div>`;
 }
 function breakthrough() {
