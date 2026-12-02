@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101114">
+  <title>Blade of Samsara · Progression Simulator</title>
+  <link rel="stylesheet" href="simulator.css">
+  <script src="simulator.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <a class="back" href="index.html">← Return to game</a>
+      <p class="eyebrow">DEVELOPER BALANCE TOOL</p>
+      <h1>Progression Simulator</h1>
+      <p class="intro">Run seeded Monte Carlo journeys through zones and realms. This isolated model never reads or changes your save.</p>
+    </header>
+    <form id="simForm">
+      <section class="card">
+        <h2>Journey</h2>
+        <div class="fields">
+          <label>Starting realm <input name="realm" type="number" min="0" max="13" value="0"></label>
+          <label>Starting tier <select name="tier"><option value="0">Early</option><option value="1">Mid</option><option value="2">Peak</option></select></label>
+          <label>Demigod advances <input name="demigodAdvances" type="number" min="0" max="1000000000" value="0"></label>
+          <label>Starting zone <input name="zone" type="number" min="1" value="1"></label>
+          <label>Starting Qi <input name="qi" type="number" min="0" value="0"></label>
+          <label>Target cleared zone <input name="targetZone" type="number" min="1" value="5"></label>
+          <label>Monte Carlo runs <input name="runs" type="number" min="1" max="100" value="20"></label>
+          <label>Time limit per run (hours) <input name="hours" type="number" min="0.1" max="48" step="0.1" value="6"></label>
+          <label>Random seed <input name="seed" type="number" value="20261202"></label>
+        </div>
+      </section>
+      <section class="card">
+        <h2>Starting build</h2>
+        <p class="hint">Enter your effective stats before the separate gear/pet bonuses below. Realm/tier multipliers update as breakthroughs happen.</p>
+        <div class="fields">
+          <label>Base ATK <input name="atk" type="number" min="1" value="25"></label>
+          <label>Base HP <input name="hp" type="number" min="1" value="120"></label>
+          <label>Attacks per second <input name="aps" type="number" min="0.05" max="20" step="0.05" value="1"></label>
+          <label>Critical chance % <input name="crit" type="number" min="0" max="100" value="0"></label>
+          <label>Critical damage % <input name="critDamage" type="number" min="100" value="200"></label>
+          <label>Qi per second <input name="qiRate" type="number" min="0" value="1"></label>
+          <label>Gear ATK % <input name="gearAtk" type="number" min="0" value="0"></label>
+          <label>Gear HP % <input name="gearHp" type="number" min="0" value="0"></label>
+          <label>Gear Silver % <input name="gearSilver" type="number" min="0" value="0"></label>
+          <label>Starting pet ATK % <input name="petAtk" type="number" min="0" value="0"></label>
+          <label>Starting pet HP % <input name="petHp" type="number" min="0" value="0"></label>
+          <label>Other damage reduction % <input name="reduction" type="number" min="0" max="55" value="0"></label>
+        </div>
+        <details class="advanced">
+          <summary>Gameplay modifiers (optional)</summary>
+          <div class="fields">
+            <label>Method <select name="method"><option value="0">Balanced</option><option value="1">Swift</option><option value="2">Vital</option><option value="3">Critical</option><option value="4">Qi</option></select></label>
+            <label>Reincarnation cycle <input name="cycle" type="number" min="0" value="0"></label>
+            <label>Resonance zones <input name="resonance" type="number" min="0" value="0"></label>
+            <label>Might training level <input name="trainAtk" type="number" min="0" value="0"></label>
+            <label>Vitality training level <input name="trainHp" type="number" min="0" value="0"></label>
+            <label>Swiftness training level <input name="trainSpeed" type="number" min="0" value="0"></label>
+            <label>Precision training level <input name="trainCrit" type="number" min="0" value="0"></label>
+            <label>Qi Flow training level <input name="trainQi" type="number" min="0" value="0"></label>
+            <label>Gold Might levels <input name="goldAtk" type="number" min="0" value="0"></label>
+            <label>Gold Vitality levels <input name="goldHp" type="number" min="0" value="0"></label>
+            <label>Gold Swiftness levels <input name="goldSpeed" type="number" min="0" value="0"></label>
+            <label>Gold Precision levels <input name="goldCrit" type="number" min="0" value="0"></label>
+            <label>Gold Qi Flow levels <input name="goldQi" type="number" min="0" value="0"></label>
+            <label>ATK perk ranks <input name="perkAtk" type="number" min="0" value="0"></label>
+            <label>HP / defense perk ranks <input name="perkHp" type="number" min="0" value="0"></label>
+            <label>Qi perk ranks <input name="perkQi" type="number" min="0" value="0"></label>
+            <label>Silver perk ranks <input name="perkSilver" type="number" min="0" value="0"></label>
+            <label>Summon level <input name="summonLevel" type="number" min="1" value="1"></label>
+            <label>Governor meridian (enemy damage) <select name="meridianGovernor"><option value="0">Locked</option><option value="1">Unlocked</option></select></label>
+            <label>Speed meridian <select name="meridianSpeed"><option value="0">Locked</option><option value="1">Unlocked</option></select></label>
+            <label>Critical-damage meridian <select name="meridianCrit"><option value="0">Locked</option><option value="1">Unlocked</option></select></label>
+            <label>Qi meridian <select name="meridianQi"><option value="0">Locked</option><option value="1">Unlocked</option></select></label>
+            <label>HP meridian <select name="meridianHp"><option value="0">Locked</option><option value="1">Unlocked</option></select></label>
+            <label>ATK meridian <select name="meridianAtk"><option value="0">Locked</option><option value="1">Unlocked</option></select></label>
+          </div>
+        </details>
+        <label class="check"><input name="summon" type="checkbox"> Spend available Gold on 100-Gold summons (models the game's 38% pet / 62% equipment roll)</label>
+        <label class="check"><input name="autoDeployPet" type="checkbox"> Auto-deploy the highest-rarity pet acquired from summons (adds its deployed bonus; optional estimate)</label>
+      </section>
+      <div class="actions"><button class="run" type="submit">Run simulation</button><span id="status" role="status">Ready</span></div>
+    </form>
+    <section id="results" class="results" aria-live="polite"></section>
+    <footer>Model notes: event-driven combat timing; attack damage range, criticals, enemy damage ranges, stage/zone scaling, boss timers, passive Qi, Silver/Gold rewards and karma follow the game formulas. Art skills, shields, pet skills, quests, training purchases and offline gains are excluded. Gear/pet growth only occurs when optional Gold summoning is enabled. Results are estimates, not an exact replay.</footer>
+  </main>
+</body>
+</html>
