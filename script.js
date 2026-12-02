@@ -234,6 +234,7 @@ const state = {
     date: dailyDate(),
     progress: [0, 0, 0],
     claimed: [false, false, false],
+    dungeonRuns: [0, 0, 0, 0],
     guidedStep: 0,
     guidedProgress: 0,
     guidedClaimed: [],
@@ -342,6 +343,7 @@ try {
         Math.max(0, Math.min(task[1], Number(savedDaily.progress[i]) || 0)),
       ),
       claimed: dailyTasks.map((_, i) => Boolean(savedDaily.claimed[i])),
+      dungeonRuns: Array.from({ length: 4 }, (_, i) => Math.max(0, Math.min(3, Math.floor(Number(savedDaily.dungeonRuns?.[i]) || 0)))),
     };
   }
 } catch (e) {}
@@ -393,7 +395,10 @@ function goldTrainingMultiplier(i) {
   return 1 + lv * ({ 0: 0.125, 1: 0.125, 2: 0.05, 3: 0.025, 4: 0.09 }[i] || 0);
 }
 function realmMultiplier() {
-  return Math.pow(2, state.realm);
+  return Math.pow(2, state.realm) * (1 + state.tier * 0.25);
+}
+function realmBreakthroughRequirement(realm = state.realm) {
+  return Math.floor(350 * Math.pow(2.15, realm));
 }
 function totalAtk() {
   const methodBonus = { 1: 8, 2: 5, 3: 15, 4: 10 }[state.method] || 0;
@@ -566,6 +571,7 @@ function ensureDaily() {
       date: dailyDate(),
       progress: [0, 0, 0],
       claimed: [false, false, false],
+      dungeonRuns: [0, 0, 0, 0],
       guidedStep: state.daily.guidedStep,
       guidedProgress: state.daily.guidedProgress,
       guidedClaimed: state.daily.guidedClaimed,
@@ -668,7 +674,7 @@ function openDaily() {
         done = progress >= task[1],
         claimed = state.daily.claimed[i];
       const rewards = ["1000 Gold · 1 Art Shard", "1500 Gold · 80 Spirit Qi", "1000 Gold · 3 Refine Shards · 2 Art Shards"];
-      return `<div class="card"><div class="card-title">${task[0]} <span class="tag">${claimed ? "CLAIMED" : `${progress}/${task[1]}`}</span></div><div class="item-desc">${task[1]} ${task[2]}</div><div class="progress"><i style="width:${Math.min(100, (progress / task[1]) * 100)}%"></i></div><div class="item-meta"><span>Reward: ${rewards[i]}</span><button class="claim" onclick="claimDaily(${i})" ${!done || claimed ? "disabled" : ""}>${claimed ? "CLAIMED" : "CLAIM"}</button></div></div>`;
+      return `<div class="card quest-card"><div class="card-title">${task[0]} <span class="tag">${claimed ? "CLAIMED" : done ? "READY" : `${progress}/${task[1]}`}</span></div><div class="item-desc">Goal: ${task[1]} ${task[2]}</div><div class="progress"><i style="width:${Math.min(100, (progress / task[1]) * 100)}%"></i></div><div class="item-meta"><span>Reward: ${rewards[i]}</span><button class="claim" onclick="claimDaily(${i})" ${!done || claimed ? "disabled" : ""}>${claimed ? "CLAIMED" : done ? "CLAIM REWARD" : "IN PROGRESS"}</button></div></div>`;
     })
     .join("");
   const activeQuest = guidedQuestData();
@@ -677,7 +683,8 @@ function openDaily() {
     activeQuest.type === "might"
       ? Math.min(activeQuest.goal, state.training[0])
       : state.daily.guidedProgress;
-  const activeGuidedHTML = `<div class="card"><div class="card-title">Quest ${activeQuest.index + 1} · ${activeQuest.name} <span class="tag">${activeProgress}/${activeQuest.goal}</span></div><div class="item-desc">${activeQuest.description} · Reward: ${activeReward.silver} Silver, ${activeReward.gold} Gold, ${activeReward.qi} Spirit Qi, ${activeReward.artShards} Art Shard</div><div class="progress"><i style="width:${Math.min(100, (activeProgress / activeQuest.goal) * 100)}%"></i></div><div class="item-actions"><button class="claim" onclick="claimGuidedQuest(${activeQuest.index})" ${activeProgress < activeQuest.goal ? "disabled" : ""}>CLAIM</button></div></div>`;
+  const guidedReady = activeProgress >= activeQuest.goal;
+  const activeGuidedHTML = `<div class="card quest-card"><div class="card-title">Quest ${activeQuest.index + 1} · ${activeQuest.name} <span class="tag">${guidedReady ? "READY" : `${activeProgress}/${activeQuest.goal}`}</span></div><div class="item-desc"><b>Goal:</b> ${activeQuest.description}</div><div class="item-desc"><b>Reward:</b> ${activeReward.silver} Silver · ${activeReward.gold} Gold · ${activeReward.qi} Spirit Qi · ${activeReward.artShards} Art Shard</div><div class="progress"><i style="width:${Math.min(100, (activeProgress / activeQuest.goal) * 100)}%"></i></div><div class="item-actions"><button class="claim" onclick="claimGuidedQuest(${activeQuest.index})" ${!guidedReady ? "disabled" : ""}>${guidedReady ? "CLAIM REWARD" : "IN PROGRESS"}</button></div></div>`;
   const upcomingGuidedHTML = Array.from({ length: 3 }, (_, offset) => {
     const quest = guidedQuestForStep(activeQuest.index + offset + 1);
     return `<div class="card"><div class="card-title">Up next · ${quest.name}</div><div class="item-desc">${quest.description}</div></div>`;
@@ -688,7 +695,7 @@ function openDaily() {
       const progress = Math.min(a[2], state.achievements[a[1]] || 0),
         claimed = state.achievements.claimed.includes(i);
       const rewardGold = [100, 300, 600, 250, 500][i] * 10;
-      return `<div class="card"><div class="card-title">${a[0]} <span class="tag">${claimed ? "CLAIMED" : `${progress}/${a[2]}`}</span></div><div class="item-desc">${a[1]} · Reward: ${rewardGold} Gold</div><div class="progress"><i style="width:${(progress / a[2]) * 100}%"></i></div><div class="item-meta"><span>${claimed ? "Reward collected" : "Milestone reward"}</span><button class="claim" onclick="claimAchievement(${i})" ${progress < a[2] || claimed ? "disabled" : ""}>${claimed ? "CLAIMED" : "CLAIM"}</button></div></div>`;
+      return `<div class="card quest-card"><div class="card-title">${a[0]} <span class="tag">${claimed ? "CLAIMED" : progress >= a[2] ? "READY" : `${progress}/${a[2]}`}</span></div><div class="item-desc">Goal: ${a[2]} ${a[1]} · Reward: ${rewardGold} Gold</div><div class="progress"><i style="width:${Math.min(100, (progress / a[2]) * 100)}%"></i></div><div class="item-meta"><span>${claimed ? "Reward collected" : progress >= a[2] ? "Milestone ready" : "Milestone reward"}</span><button class="claim" onclick="claimAchievement(${i})" ${progress < a[2] || claimed ? "disabled" : ""}>${claimed ? "CLAIMED" : progress >= a[2] ? "CLAIM REWARD" : "IN PROGRESS"}</button></div></div>`;
     })
     .join("");
   modal.innerHTML = `<button class="modal-close" onclick="closeModal()">×</button><h2>Quests</h2><div class="subtabs quest-tabs">${tabs}</div>${state.questTab === "DAILY" ? `<p class="muted">Daily progress resets with your local date.</p>${dailyHTML}` : state.questTab === "GUIDED" ? `<p class="muted">Endless guided objectives. Complete them in order; goals and Gold rewards grow as you progress.</p>${guidedContent}` : `<p class="muted">Permanent milestones unlock larger Gold rewards.</p>${achievementHTML}`}`;
@@ -1107,25 +1114,35 @@ function refineGear(slot) {
   toast(`${g.name} equipped effect refined to +${g.equippedBonus}%`);
 }
 function realmHTML() {
-  const qiReq = Math.floor(350 * Math.pow(2.15, state.realm * 3 + state.tier));
+  const atRealmPeak = state.tier === 2;
+  const qiReq = atRealmPeak ? realmBreakthroughRequirement() : 0;
   const bossOk = state.zone > state.realm + 1 || state.stage >= 10;
   const currentMultiplier = realmMultiplier();
   const nextMultiplier =
-    state.realm < realms.length - 1
-      ? Math.pow(2, state.realm + 1)
-      : null;
-  return `<div class="card realm-current"><div class="realm-emblem">☯</div><div style="flex:1"><div class="item-name">${realms[state.realm]} · ${["Early", "Mid", "Peak"][state.tier]}</div><div class="item-desc">${realmDesc[state.realm]}</div><div class="mastery"><div class="mastery-head"><span>Breakthrough readiness</span><span>${bossOk ? "Boss mark earned" : "Defeat a Zone Boss"}</span></div><div class="tierbar"><i style="width:${Math.min(100, (state.qi / qiReq) * 100)}%"></i></div></div></div></div><div class="card"><div class="card-title">Realm Multipliers</div><div class="item-meta" style="margin:8px 0"><span>ATK <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>HP <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>Qi Gain <b class="gold">×${currentMultiplier.toFixed(2)}</b></span></div><div class="item-desc">${nextMultiplier === null ? "Maximum realm multiplier reached." : `Next realm: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain`}</div></div><div class="card"><div class="card-title">Breakthrough Requirements</div><div class="item-meta" style="margin:8px 0"><span>Target Spirit Qi: <b class="gold">${fmt(qiReq)}</b></span><span>Zone Boss milestone: <b class="${bossOk ? "green" : "red"}">${bossOk ? "Complete" : "Incomplete"}</b></span></div><button class="btn" onclick="breakthrough()" ${state.qi < qiReq || !bossOk ? "disabled" : ""}>BREAK THROUGH · ${fmt(qiReq)} QI</button><div class="muted" style="margin-top:6px">Breakthrough permanently raises your run stats and Qi aura.</div></div><div class="card"><div class="card-title">Cultivation Ladder <span class="muted">13 Realms · 3 tiers each</span></div><div class="ladder">${realms.map((r, i) => `<div class="realm-row ${i === state.realm ? "current" : ""}"><span class="num">${String(i + 1).padStart(2, "0")}</span><span style="flex:1"><b>${r}</b><br><span class="muted">${realmDesc[i]}</span></span><span class="tag">×${Math.pow(2, i).toFixed(2)}</span></div>`).join("")}</div></div>`;
+    !atRealmPeak
+      ? Math.pow(2, state.realm) * (1 + (state.tier + 1) * 0.25)
+      : state.realm < realms.length - 1
+        ? Math.pow(2, state.realm + 1)
+        : null;
+  const ready = !atRealmPeak || (state.qi >= qiReq && bossOk);
+  const actionLabel = atRealmPeak
+    ? state.realm < realms.length - 1 ? `ADVANCE REALM · ${fmt(qiReq)} QI` : "TRANSCENDENT PEAK"
+    : `ADVANCE TO ${["Mid", "Peak"][state.tier]} · NO QI COST`;
+  return `<div class="card realm-current"><div class="realm-emblem">☯</div><div style="flex:1"><div class="item-name">${realms[state.realm]} · ${["Early", "Mid", "Peak"][state.tier]}</div><div class="item-desc">${realmDesc[state.realm]}</div><div class="mastery"><div class="mastery-head"><span>Realm advancement</span><span>${atRealmPeak ? bossOk ? "Boss mark earned" : "Defeat a Zone Boss" : "Stage advancement · no requirements"}</span></div>${atRealmPeak ? `<div class="tierbar"><i style="width:${Math.min(100, (state.qi / qiReq) * 100)}%"></i></div>` : ""}</div></div></div><div class="card"><div class="card-title">Cultivation Multipliers</div><div class="item-meta" style="margin:8px 0"><span>ATK <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>HP <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>Qi Gain <b class="gold">×${currentMultiplier.toFixed(2)}</b></span></div><div class="item-desc">Realm stage bonus: ${["Early ×1.00", "Mid ×1.25", "Peak ×1.50"][state.tier]}. ${nextMultiplier === null ? "Maximum realm multiplier reached." : `Next stage multiplier: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain`}</div></div><div class="card"><div class="card-title">${atRealmPeak ? "Next Realm Requirements" : "Stage Advancement"}</div>${atRealmPeak ? `<div class="item-meta" style="margin:8px 0"><span>Spirit Qi: <b class="gold">${fmt(state.qi)} / ${fmt(qiReq)}</b></span><span>Zone Boss milestone: <b class="${bossOk ? "green" : "red"}">${bossOk ? "Complete" : "Incomplete"}</b></span></div>` : `<div class="item-desc" style="margin:8px 0">Advance Early → Mid → Peak freely. Only moving from one Realm to the next requires Spirit Qi and a Zone Boss milestone.</div>`}<button class="btn" onclick="breakthrough()" ${ready && (atRealmPeak && state.realm === realms.length - 1) ? "disabled" : ready ? "" : "disabled"}>${actionLabel}</button><div class="muted" style="margin-top:6px">${atRealmPeak ? "Realm breakthroughs consume Spirit Qi and permanently strengthen your cultivation." : "Stage advancement increases your ATK, HP, and Qi gain multipliers."}</div></div><div class="card"><div class="card-title">Cultivation Ladder <span class="muted">${realms.length} Realms · Early / Mid / Peak</span></div><div class="ladder">${realms.map((r, i) => `<div class="realm-row ${i === state.realm ? "current" : ""}"><span class="num">${String(i + 1).padStart(2, "0")}</span><span style="flex:1"><b>${r}</b><br><span class="muted">${realmDesc[i]}</span></span><span class="tag">×${(Math.pow(2, i) * (i === state.realm ? 1 + state.tier * 0.25 : 1)).toFixed(2)}</span></div>`).join("")}</div></div>`;
 }
 function breakthrough() {
-  const req = Math.floor(350 * Math.pow(2.15, state.realm * 3 + state.tier));
-  if (state.qi < req || !(state.zone > state.realm + 1 || state.stage >= 10))
-    return toast("Breakthrough requirements not met");
-  state.qi -= req;
-  if (state.tier < 2) state.tier++;
-  else if (state.realm < 12) {
-    state.tier = 0;
+  const atRealmPeak = state.tier === 2;
+  if (atRealmPeak) {
+    if (state.realm >= realms.length - 1) return toast("Transcendent peak reached");
+    const req = realmBreakthroughRequirement();
+    if (state.qi < req || !(state.zone > state.realm + 1 || state.stage >= 10))
+      return toast("Realm breakthrough requires the displayed Spirit Qi and a Zone Boss mark");
+    state.qi -= req;
     state.realm++;
-  } else return toast("Transcendent peak reached");
+    state.tier = 0;
+  } else {
+    state.tier++;
+  }
   state.heroHp = maxHp();
   $("aura").style.background =
     `radial-gradient(ellipse,${["#d8b568", "#7db7dd", "#86d8b4", "#d483b7", "#b8a5ef"][state.realm % 5]}55,transparent 68%)`;
@@ -1215,16 +1232,39 @@ function spireGuardian(floor) {
     "Celestial Dragon",
   ][Math.floor((floor - 1) / 5) % 5];
 }
+function dungeonReward(index, tier) {
+  if (index === 0) return [`${fmt(Math.floor(2000 * Math.pow(2, tier - 1)))} Silver`];
+  if (index === 1) return [`${fmt(Math.floor(150 * Math.pow(1.35, tier - 1)))} Gold`];
+  if (index === 2) return [`${3 + tier} Pet Tickets`];
+  return [`${2 + Math.floor(tier / 3)} Summon Tickets`, `${5 + tier} Refine Shards`];
+}
 function openTrials() {
+  ensureDaily();
   const floor = state.trialFloor;
   const m = $("modal");
   const refine = 2 + Math.floor(floor / 3) + (floor % 5 === 0 ? 5 : 0);
   const art = 1 + Math.floor(floor / 4) + (floor % 5 === 0 ? 3 : 0);
-  const dungeons = [["Silver Vault","Large Silver burst","2K–40K Silver","Vault Keeper","silver"],["Gold Mine","Gold for summons","150–1,500 Gold","Mine Sovereign","gold"],["Spirit Beast Den","Pet Tokens and fragments","Pet Tokens + fragments","Spirit Behemoth","pets"],["Forged Armory Trial","Summon Tickets and Refine Shards","Tickets + Refine Shards","Forge Guardian","armory"]];
-  m.innerHTML = `<button class="modal-close" onclick="closeModal()">×</button><h2>Trials</h2><p class="muted">Timed boss battles and resource rewards.</p><div class="card"><div class="card-title">Endless Spire <span class="tag">FLOOR ${floor}</span></div><div class="item-desc">${spireGuardian(floor)} · ${fmt(Math.floor((260 + floor * 55) * Math.pow(1.13, floor - 1)))} HP</div><div class="item-meta"><span>Reward: ${refine} Refine · ${art} Art Shards</span><span>30 seconds</span></div><button class="btn" style="margin-top:9px" onclick="startTrial()">ENTER SPIRE FLOOR ${floor}</button></div>${dungeons.map((d,i)=>`<div class="card"><div class="card-title">${d[0]} <span class="tag">TIER ${state.dungeonTier[i]}</span></div><div class="item-desc">${d[1]} · 30-second ${d[3]} boss</div><div class="item-meta"><span>Reward preview: ${d[2]}</span></div><div class="item-actions"><button class="btn secondary" onclick="changeDungeonTier(${i},-1)">−</button><button class="btn" onclick="startDungeon(${i})">ENTER TIER ${state.dungeonTier[i]}</button><button class="btn secondary" onclick="changeDungeonTier(${i},1)">+</button></div></div>`).join("")}`;
+  const dungeons = [
+    ["Silver Vault", "A vault guardian protects a scaling Silver cache.", "Vault Keeper"],
+    ["Gold Mine", "Defeat the mine sovereign for Gold used in summons.", "Mine Sovereign"],
+    ["Spirit Beast Den", "Hunt spirit beasts for Pet Tickets.", "Spirit Behemoth"],
+    ["Forged Armory Trial", "Earn Summon Tickets and Refine Shards.", "Forge Guardian"],
+  ];
+  const dungeonCards = dungeons.map((d, i) => {
+    const tier = state.dungeonTier[i];
+    const used = state.daily.dungeonRuns[i] || 0;
+    const remaining = Math.max(0, 3 - used);
+    const rewards = dungeonReward(i, tier).join(" · ");
+    return `<div class="card dungeon-card"><div class="card-title">${d[0]} <span class="tag">TIER ${tier}</span></div><div class="item-desc">${d[1]}</div><div class="item-meta"><span>${d[2]} · ${fmt(Math.floor((700 + tier * 180) * Math.pow(1.12, tier - 1)))} HP</span><span>30 sec</span></div><div class="mastery"><div class="mastery-head"><span>Daily entries</span><span>${remaining}/3 remaining</span></div><div class="tierbar"><i style="width:${(remaining / 3) * 100}%"></i></div></div><div class="item-meta"><span>Win reward</span><b class="gold">${rewards}</b></div><div class="item-actions"><button class="btn secondary" aria-label="Lower tier" onclick="changeDungeonTier(${i},-1)" ${tier <= 1 ? "disabled" : ""}>−</button><button class="btn" onclick="startDungeon(${i})" ${remaining === 0 ? "disabled" : ""}>${remaining ? `ENTER · ${remaining} LEFT` : "DAILY ENTRIES USED"}</button><button class="btn secondary" aria-label="Raise tier" onclick="changeDungeonTier(${i},1)" ${tier >= 20 ? "disabled" : ""}>+</button></div></div>`;
+  }).join("");
+  m.innerHTML = `<button class="modal-close" onclick="closeModal()">×</button><h2>Trials & Dungeons</h2><p class="muted">Timed boss battles. Each dungeon grants 3 entries per day; unused entries reset at local midnight. Higher tiers increase enemy health and rewards.</p><div class="card"><div class="card-title">Endless Spire <span class="tag">FLOOR ${floor}</span></div><div class="item-desc">${spireGuardian(floor)} · ${fmt(Math.floor((260 + floor * 55) * Math.pow(1.13, floor - 1)))} HP</div><div class="item-meta"><span>Reward: ${refine} Refine · ${art} Art Shards</span><span>30 seconds</span></div><button class="btn" style="margin-top:9px" onclick="startTrial()">ENTER SPIRE FLOOR ${floor}</button></div>${dungeonCards}`;
   $("modalBack").classList.add("open");
 }
-function changeDungeonTier(i, delta) { state.dungeonTier[i] = Math.max(1, Math.min(20, state.dungeonTier[i] + delta)); openTrials(); }
+function changeDungeonTier(i, delta) {
+  if (i < 0 || i >= 4) return;
+  state.dungeonTier[i] = Math.max(1, Math.min(20, state.dungeonTier[i] + delta));
+  openTrials();
+}
 function closeModal() {
   if (state.trial) {
     if (state.trial.dungeon !== undefined) finishDungeon(false);
@@ -1287,7 +1327,13 @@ function finishTrial(win) {
 function startDungeon(index) {
   const names = ["Vault Keeper", "Mine Sovereign", "Spirit Behemoth", "Forge Guardian"];
   const labels = ["SILVER VAULT", "GOLD MINE", "SPIRIT BEAST DEN", "FORGED ARMORY"];
+  ensureDaily();
+  if (!Number.isInteger(index) || index < 0 || index >= names.length) return;
+  if (state.trial) return toast("Finish your current trial first");
+  if ((state.daily.dungeonRuns[index] || 0) >= 3) return toast("All 3 daily entries for this dungeon are used");
   const tier = state.dungeonTier[index];
+  state.daily.dungeonRuns[index] = (state.daily.dungeonRuns[index] || 0) + 1;
+  persistDaily();
   state.trial = { dungeon: index, tier, floor: tier, duel: false, time: 30 };
   state.enemySerial++;
   $("modalBack").classList.remove("open");
@@ -1298,7 +1344,7 @@ function startDungeon(index) {
   state.enemyMax = Math.floor((700 + tier * 180) * Math.pow(1.12, tier - 1));
   state.enemyHp = state.enemyMax;
   render();
-  toast(`${names[index]} entered · 30 seconds`);
+  toast(`${names[index]} entered · ${3 - state.daily.dungeonRuns[index]} daily entries left`);
 }
 function finishDungeon(win) {
   const trial = state.trial;
@@ -1309,12 +1355,15 @@ function finishDungeon(win) {
   $("combatState").textContent = "AUTO-BATTLE";
   if (win) {
     const tier = trial.tier;
-    if (trial.dungeon === 0) state.silver += 2000 * Math.pow(2, tier - 1);
-    if (trial.dungeon === 1) state.gold += 150 * Math.pow(1.35, tier - 1);
+    if (trial.dungeon === 0) state.silver += Math.floor(2000 * Math.pow(2, tier - 1));
+    if (trial.dungeon === 1) state.gold += Math.floor(150 * Math.pow(1.35, tier - 1));
     if (trial.dungeon === 2) state.petTickets += 3 + tier;
-    if (trial.dungeon === 3) { state.summonTickets += 2 + Math.floor(tier / 3); state.refineShards += 5 + tier; }
-    toast("Dungeon victory · resources awarded");
-  } else toast("Dungeon ended · normal combat restored");
+    if (trial.dungeon === 3) {
+      state.summonTickets += 2 + Math.floor(tier / 3);
+      state.refineShards += 5 + tier;
+    }
+    toast(`Dungeon victory · ${dungeonReward(trial.dungeon, tier).join(" · ")}`);
+  } else toast("Dungeon ended · entry used · normal combat restored");
   spawnEnemy();
   render();
 }

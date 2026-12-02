@@ -1216,6 +1216,38 @@ button {
     pointer-events: none
 }
 
+.quest-tabs { flex-wrap: wrap }
+.quest-tabs button { flex: 1 1 110px }
+.quest-card .item-meta,
+.dungeon-card .item-meta {
+    align-items: flex-start;
+    gap: 8px;
+    flex-wrap: wrap
+}
+.quest-card .item-desc,
+.dungeon-card .item-desc {
+    line-height: 1.35
+}
+.quest-card .progress,
+.dungeon-card .progress { margin: 8px 0 }
+.dungeon-card .item-actions {
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr) 42px;
+    gap: 6px
+}
+.dungeon-card .item-actions .btn {
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.2
+}
+@media(max-width:420px) {
+    .modal { max-height: 82%; padding: 12px }
+    .modal h2 { font-size: 18px }
+    .quest-tabs button { font-size: 9px }
+    .quest-card .item-meta,
+    .dungeon-card .item-meta { font-size: 9px }
+}
+
 .toast.show {
     opacity: 1
 }
