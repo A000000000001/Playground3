@@ -471,7 +471,7 @@ function attackInterval() {
 }
 function qiGainPerSecond() {
   return (
-    (2 + state.training[4] * 1.8) *
+    (1 + state.training[4] * 1.8) *
     goldTrainingMultiplier(4) *
     realmMultiplier() *
     (1 + state.cycle * 0.1) *
@@ -1536,13 +1536,7 @@ function enemyDefeated() {
       (1 + gearBonus("silver") / 100) *
       (1 + state.perks[5] * 0.05),
   );
-  state.qi += Math.floor(
-    (12 + state.zone * 5 + state.stage * 2) *
-      realmMultiplier() *
-      (1 + state.cycle * 0.1) *
-      (1 + state.perks[0] * 0.05) *
-      (1 + ({ 0: 0.05, 4: 0.2 }[state.method] || 0)),
-  );
+  // Qi is gained passively through Qi Flow and quest rewards, not enemy defeats.
   state.artShards += Math.random() < 0.07 * (1 + state.perks[5] * 0.05) ? 1 : 0;
   state.mastery.forEach((v, i) => {
     if (state.unlockedArts.includes(i))
