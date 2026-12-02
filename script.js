@@ -566,6 +566,9 @@ function attackInterval() {
 function resonanceMultiplier() {
   return 1 + state.resonanceZones * 0.1;
 }
+function enemyRebirthMultiplier() {
+  return 1 + Math.max(0, Number(state.cycle) || 0);
+}
 function qiGainPerSecond() {
   return (
     (1 + state.training[4] * 1.8) *
@@ -1478,9 +1481,12 @@ function startTrial(duel = false) {
   $("bossClock").classList.remove("hidden");
   $("enemyName").textContent = duel ? "Trial Warden" : spireGuardian(floor);
   $("enemy").classList.add("enemy-boss");
-  state.enemyMax = duel
-    ? Math.floor(250 + floor * 80)
-    : Math.floor((260 + floor * 55) * Math.pow(1.13, floor - 1));
+  state.enemyMax = Math.floor(
+    (duel
+      ? 250 + floor * 80
+      : (260 + floor * 55) * Math.pow(1.13, floor - 1)) *
+      enemyRebirthMultiplier(),
+  );
   state.enemyHp = state.enemyMax;
   state.qiShield = 0;
   state.qiShieldMax = 0;
@@ -1542,7 +1548,9 @@ function startDungeon(index) {
   $("bossClock").classList.remove("hidden");
   $("enemyName").textContent = names[index];
   $("enemy").classList.add("enemy-boss");
-  state.enemyMax = Math.floor((700 + tier * 180) * Math.pow(1.12, tier - 1));
+  state.enemyMax = Math.floor(
+    (700 + tier * 180) * Math.pow(1.12, tier - 1) * enemyRebirthMultiplier(),
+  );
   state.enemyHp = state.enemyMax;
   state.qiShield = 0;
   state.qiShieldMax = 0;
@@ -1624,7 +1632,11 @@ function setupQiShield() {
     state.qiShieldRegenTime = 0;
   } else if (state.qiShieldMax <= 0) {
     const floor = state.trial?.floor || state.zone;
-    state.qiShieldMax = Math.floor((35 + floor * 22 + state.zone * 10) * (state.stage === 50 ? 2.2 : 1));
+    state.qiShieldMax = Math.floor(
+      (35 + floor * 22 + state.zone * 10) *
+        (state.stage === 50 ? 2.2 : 1) *
+        enemyRebirthMultiplier(),
+    );
     state.qiShield = state.qiShieldMax;
     state.qiShieldBroken = false;
   }
@@ -1908,7 +1920,8 @@ function spawnEnemy() {
     (45 + state.zone * 25 + state.stage * 18) *
       state.zone *
       enemyRealmMultiplier *
-      (state.stage === 50 ? 2.25 : 1),
+      (state.stage === 50 ? 2.25 : 1) *
+      enemyRebirthMultiplier(),
   );
   state.enemyHp = state.enemyMax;
   state.qiShield = 0;
@@ -1953,9 +1966,10 @@ function enemyDamage() {
   const bossBase = boss ? 1.85 : 1;
   const trialFloor = state.trial ? state.trial.floor : 0;
   const trialBase = state.trial ? 18 + trialFloor * 6 : 1;
-  const raw = state.trial
+  const raw = (state.trial
     ? trialBase
-    : enemyBase * enemyRealmMultiplier * lateZoneMultiplier * bossBase * governorBossMultiplier * (0.85 + Math.random() * 0.35);
+    : enemyBase * enemyRealmMultiplier * lateZoneMultiplier * bossBase * governorBossMultiplier * (0.85 + Math.random() * 0.35)) *
+    enemyRebirthMultiplier();
   const heavy = boss && (state.bossAttackCue || 3.2) < 0.35;
   const mitigated = Math.max(
     1,
