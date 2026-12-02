@@ -210,7 +210,6 @@ const state = {
   offlineLastClaim: Date.now(),
   offlineSilver: 0,
   offlineQi: 0,
-  trainingQty: 1,
   comboMode: "auto",
   tempering: {},
   perks: [0, 0, 0, 0, 0, 0],
@@ -391,7 +390,6 @@ try {
       if (key === "offlineLevels" || key === "offlineLastClaim") return;
       if (key in state) state[key] = savedFull[key];
     });
-    state.trainingQty = [1,10].includes(savedFull.trainingQty) ? savedFull.trainingQty : 1;
     const savedResonanceZones = Number(savedFull.resonanceZones);
     state.resonanceZones = Number.isFinite(savedResonanceZones)
       ? Math.max(0, Math.floor(savedResonanceZones))
@@ -923,7 +921,7 @@ function render() {
 function trainingHTML() {
   const crit = critStats();
   const stats = [["ATK",fmt(totalAtk())],["HP",fmt(maxHp())],["DPS",fmt(totalAtk()*(1000/attackInterval())*.925*(1+(crit.chance/100)*(crit.damage/100-1)))],["CRIT RATE",`${crit.chance.toFixed(1)}%`],["CRIT DMG",`${crit.damage.toFixed(1)}%`],["SPD",`${(1000/attackInterval()).toFixed(2)}x`]];
-  const subtabs = `<div class="subtabs"><button class="${state.trainingSub === "SILVER" ? "active" : ""}" onclick="setTrainingSub('SILVER')">SILVER TRAINING</button><button class="${state.trainingSub === "GOLD" ? "active" : ""}" onclick="setTrainingSub('GOLD')">GOLD MULTIPLIER</button></div><div class="item-actions" style="margin:8px 0"><button class="btn ${state.trainingQty === 1 ? "" : "secondary"}" onclick="setTrainingQty(1)">BUY ×1</button><button class="btn ${state.trainingQty === 10 ? "" : "secondary"}" onclick="setTrainingQty(10)">BUY ×10</button></div>`;
+  const subtabs = `<div class="subtabs"><button class="${state.trainingSub === "SILVER" ? "active" : ""}" onclick="setTrainingSub('SILVER')">SILVER TRAINING</button><button class="${state.trainingSub === "GOLD" ? "active" : ""}" onclick="setTrainingSub('GOLD')">GOLD MULTIPLIER</button></div>`;
   const effectValue = (i, level, gold = false) => {
     const silverGains = [5, 5, 0.01, 0.5, 1.8];
     if (gold) {
@@ -990,19 +988,23 @@ function setSub(s) {
   state.subtab = s;
   render();
 }
-function setTrainingQty(q) { state.trainingQty = q === 10 ? 10 : 1; persistFullSave(); render(); }
 function buyUpgrade(i) {
-  const qty = state.trainingQty || 1;
+  const startingLevel = state.training[i];
   let spent = 0, bought = 0;
-  for (let n = 0; n < qty; n++) {
-    const c = costs(i);
-    if (state.silver < c) break;
-    state.silver -= c; spent += c; state.training[i]++; bought++;
+  while (true) {
+    const cost = costs(i);
+    if (state.silver < cost) break;
+    state.silver -= cost;
+    spent += cost;
+    state.training[i]++;
+    bought++;
   }
   if (!bought) return toast("Not enough Silver");
   addGuidedProgress(i === 0 ? "might" : "training", i === 0 ? state.training[i] : bought);
-  if (state.training[i] % 25 === 0) toast(`${upgrades[i][0]} milestone! x1.5 boost`);
-  persistFullSave(); render();
+  const reachedMilestone = Math.floor(state.training[i] / 25) > Math.floor(startingLevel / 25);
+  persistFullSave();
+  render();
+  toast(`${upgrades[i][0]} upgraded ${bought} level${bought === 1 ? "" : "s"} for ${fmt(spent)} Silver${reachedMilestone ? " · milestone reached! x1.5 boost" : ""}`);
 }
 function unlockArt(i) {
   const c = (1 + i) * 100;
