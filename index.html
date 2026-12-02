@@ -70,11 +70,9 @@
                 </div>
                 <div class="ultimate-wrap">
                     <button class="auto" id="battleBtn" onclick="toggleBattle()">BATTLE: ON</button>
-                    <button class="auto" id="autoBtn" onclick="toggleAuto()">AUTO: ON</button>
+                    <button class="auto" id="autoBtn" onclick="toggleAuto()">AUTO/COMBO: ON</button>
                     <button class="auto" id="speedBtn" onclick="toggleBattleSpeed()">SPEED: 1X</button>
-                    <button class="auto" id="comboBtn" onclick="setComboMode(state.comboMode === 'auto' ? 'manual' : state.comboMode === 'manual' ? 'off' : 'auto')">COMBO: AUTO</button>
-                    <button class="auto" id="manualComboBtn" onclick="triggerCombo()">TRIGGER COMBO</button>
-                    <div class="ultimate" id="ultimate" onclick="castUltimate()"><span>✦</span></div>
+                    <button type="button" class="ultimate" id="ultimate" onclick="triggerUltimateOrCombo()" aria-label="Trigger Sovereign Combo or charged Abyssal Ultimate" title="Trigger Sovereign Combo or charged Abyssal Ultimate"><span>✦</span></button>
                 </div>
             </div>
         </section>

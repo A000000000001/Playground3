@@ -386,7 +386,8 @@ try {
       if (key in state) state[key] = savedFull[key];
     });
     state.trainingQty = [1,10].includes(savedFull.trainingQty) ? savedFull.trainingQty : 1;
-    state.comboMode = ["manual","auto","off"].includes(savedFull.comboMode) ? savedFull.comboMode : "auto";
+    // Combo automation now follows the Auto control; normalize legacy save data.
+    state.comboMode = state.auto ? "auto" : "off";
     state.meridians = Array.isArray(savedFull.meridians) ? Array.from({ length: 8 }, (_, i) => Math.max(0, Math.min(1, Math.floor(Number(savedFull.meridians[i]) || 0)))) : Array(8).fill(0);
     state.meridianSparks = Array.isArray(savedFull.meridianSparks) ? Array.from({ length: 8 }, (_, i) => Math.max(0, Math.floor(Number(savedFull.meridianSparks[i]) || 0))) : Array(8).fill(0);
     state.battleSpeed = savedFull.battleSpeed === 2 ? 2 : 1;
@@ -677,9 +678,16 @@ function updateHud() {
   $("heroHp").style.width = Math.max(0, (state.heroHp / maxHp()) * 100) + "%";
   $("enemyHp").style.width =
     Math.max(0, (state.enemyHp / state.enemyMax) * 100) + "%";
+  const comboEquipped = state.equippedArts.includes(0) && state.equippedArts.includes(1);
   $("ultimate").style.setProperty("--charge", `${state.charge}%`);
-  $("ultimate").classList.toggle("ult-ready", state.charge >= 100);
-  $("autoBtn").textContent = `AUTO: ${state.auto ? "ON" : "OFF"}`;
+  $("ultimate").classList.toggle("ult-ready", state.charge >= 100 || comboEquipped);
+  $("ultimate").title = comboEquipped
+    ? "Trigger Sovereign Combo"
+    : state.charge >= 100
+      ? "Trigger Abyssal Ultimate"
+      : "Abyssal Ultimate charging";
+  $("ultimate").setAttribute("aria-label", $("ultimate").title);
+  $("autoBtn").textContent = `AUTO/COMBO: ${state.auto ? "ON" : "OFF"}`;
   $("battleBtn").textContent = `BATTLE: ${state.battleActive ? "ON" : "OFF"}`;
   $("battleBtn").classList.toggle("battle-paused", !state.battleActive);
   $("fightBoss").style.display = state.stage === 49 ? "inline-block" : "none";
@@ -1591,7 +1599,7 @@ function attack() {
   if (
     state.equippedArts.includes(0) &&
     state.equippedArts.includes(1) &&
-    state.comboMode === "auto" &&
+    state.auto &&
     Math.random() < 0.07
   )
     castUltimate(true);
@@ -1756,25 +1764,24 @@ function castUltimate(combo = false) {
   setTimeout(() => $("arena").classList.remove("burst"), 450);
   const ultimateDamage = totalAtk() * (combo ? 5 : 8) * (combo ? meridianBonus(5, 0.15) : 1) * meridianBonus(0, 0.1);
   applyQiDamage(ultimateDamage);
-  hitFloat("ULTIMATE " + fmt(ultimateDamage), true);
+  hitFloat((combo ? "SOVEREIGN COMBO " : "ULTIMATE ") + fmt(ultimateDamage), true);
   if (state.enemyHp <= 0) enemyDefeated();
   updateHud();
 }
 function toggleAuto() {
   state.auto = !state.auto;
-  persistFullSave(); updateHud();
-  toast(`Auto-cast ${state.auto ? "enabled" : "disabled"}`);
+  state.comboMode = state.auto ? "auto" : "off";
+  persistFullSave();
+  updateHud();
+  toast(`Auto-cast and combo automation ${state.auto ? "enabled" : "disabled"}`);
 }
-function setComboMode(mode) {
-  if (!["manual","auto","off"].includes(mode)) return;
-  state.comboMode = mode;
-  persistFullSave(); render();
-  toast(`Sovereign Combo ${mode === "off" ? "disabled" : mode}`);
-}
-function triggerCombo() {
-  if (state.comboMode === "off") return toast("Sovereign Combo is disabled");
-  if (!state.equippedArts.includes(0) || !state.equippedArts.includes(1)) return toast("Equip paired Arts 0 and 1");
-  castUltimate(true);
+function triggerUltimateOrCombo() {
+  if (!state.battleActive) return toast("Battle is paused");
+  if (state.equippedArts.includes(0) && state.equippedArts.includes(1)) {
+    castUltimate(true);
+    return;
+  }
+  castUltimate();
 }
 function toggleBattle() {
   state.battleActive = !state.battleActive;
