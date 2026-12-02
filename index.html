@@ -7,8 +7,8 @@
     <meta name="theme-color" content="#101114">
     <link rel="icon" href="data:,">
     <title>Blade of Samsara</title>
-    <link rel="stylesheet" href="style.css?v=12">
-    <script src="script.js?v=14" defer></script>
+    <link rel="stylesheet" href="style.css?v=15">
+    <script src="script.js?v=15" defer></script>
 </head>
 
 <body>
@@ -41,6 +41,7 @@
                 </div>
                 <div class="enemy-label"><span id="enemyName">Ashen Wolf</span>
                     <div class="enemy-hp"><i id="enemyHp"></i></div>
+                    <div class="qi-shield hidden" id="qiShieldWrap"><span>QI SHIELD</span><div class="qi-shield-bar"><i id="qiShieldHp"></i></div><b id="qiShieldValue">0 / 0</b></div>
                 </div>
             </div>
             <div class="fighter hero" id="hero">
@@ -51,7 +52,7 @@
                 <div class="hair"></div>
                 <div class="weapon"></div>
             </div>
-            <div class="pet-companion" id="petCompanion"><span id="petIcon">🌿</span><small id="petName"></small></div>
+            <div class="pet-companion" id="petCompanion"><span id="petIcon">🌿</span><small id="petName"></small><small class="pet-skill-name" id="petSkillName"></small><small class="pet-skill-status" id="petSkillStatus"></small></div>
             <div class="fighter enemy" id="enemy">
                 <div class="aura"></div>
                 <div class="body"></div>
@@ -69,8 +70,9 @@
                 </div>
                 <div class="ultimate-wrap">
                     <button class="auto" id="battleBtn" onclick="toggleBattle()">BATTLE: ON</button>
-                    <button class="auto" id="autoBtn" onclick="toggleAuto()">AUTO: ON</button>
-                    <div class="ultimate" id="ultimate" onclick="castUltimate()"><span>✦</span></div>
+                    <button class="auto" id="autoBtn" onclick="toggleAuto()">AUTO/COMBO: ON</button>
+                    <button class="auto" id="speedBtn" onclick="toggleBattleSpeed()">SPEED: 1X</button>
+                    <button type="button" class="ultimate" id="ultimate" onclick="triggerUltimateOrCombo()" aria-label="Trigger Sovereign Combo or charged Abyssal Ultimate" title="Trigger Sovereign Combo or charged Abyssal Ultimate"><span>✦</span></button>
                 </div>
             </div>
         </section>

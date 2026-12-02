@@ -1,3 +1,6 @@
+const SOVEREIGN_COMBO_COOLDOWN = 15;
+const MAX_REALM14_INCREMENTS = 1_000_000_000;
+const MAX_QI_REQUIREMENT = Number.MAX_SAFE_INTEGER;
 const fmt = (n) => {
   if (!Number.isFinite(n)) return "0";
   if (n < 1000) return Math.floor(n).toLocaleString("en-US");
@@ -182,9 +185,12 @@ const state = {
   silver: 140,
   gold: 0,
   zone: 1,
+  highestClearedZone: 0,
+  highestClearedStage: 0,
   stage: 1,
   realm: 0,
   tier: 0,
+  realm14Increments: 0,
   training: [0, 0, 0, 0, 0],
   goldTraining: [0, 0, 0, 0, 0],
   kills: 0,
@@ -194,10 +200,18 @@ const state = {
   enemySerial: 0,
   heroHp: 100,
   charge: 0,
+  petSkillCooldown: 0,
   auto: true,
   battleActive: true,
   cycle: 0,
+  resonanceZones: 0,
   karma: 0,
+  offlineLevels: 0,
+  offlineLastClaim: Date.now(),
+  offlineSilver: 0,
+  offlineQi: 0,
+  comboMode: "auto",
+  tempering: {},
   perks: [0, 0, 0, 0, 0, 0],
   artShards: 8,
   refineShards: 5,
@@ -209,6 +223,7 @@ const state = {
   lastArt: -1,
   lastArtAt: 0,
   comboHits: 0,
+  sovereignComboCooldown: 0,
   unlockedMethods: [0],
   method: 0,
   methodMastery: Array(5).fill(0),
@@ -227,11 +242,12 @@ const state = {
   dungeonTier: [1, 1, 1, 1],
   trial: null,
   trialFloor: 1,
-  achievements: { foes: 0, arts: 0, bosses: 0, floors: 0, claimed: [] },
+  achievements: { summons: 0, zones: 0, foes: 0, tower: 0, claimed: [] },
   daily: {
     date: dailyDate(),
     progress: [0, 0, 0],
     claimed: [false, false, false],
+    dungeonRuns: [0, 0, 0, 0],
     guidedStep: 0,
     guidedProgress: 0,
     guidedClaimed: [],
@@ -241,14 +257,20 @@ const state = {
   summonLevel: 1,
   summonExp: 0,
   summonTickets: 3,
-  petTokens: 5,
-
   activePet: null,
   ownedPets: [],
+  meridians: Array(8).fill(0),
+  meridianSparks: Array(8).fill(0),
+  battleSpeed: 1,
+  qiShield: 0,
+  qiShieldMax: 0,
+  qiShieldBroken: false,
+  qiShieldStun: 0,
+  qiShieldRegenTime: 0,
 };
 const guidedQuests = [
   { type: "foes", name: "Foe Hunter", goal: 10, scale: 5, description: (goal) => `Defeat ${goal} enemies` },
-  { type: "bosses", name: "Boss Breaker", goal: 5, scale: 1, description: (goal) => `Defeat ${goal} bosses` },
+  { type: "bosses", name: "Boss Breaker", goal: 1, scale: 1, description: (goal) => `Defeat ${goal} boss` },
   { type: "zones", name: "Zone Clearer", goal: 2, scale: 1, description: (goal) => `Clear ${goal} zones` },
   { type: "pets", name: "Spirit Collector", goal: 10, scale: 5, description: (goal) => `Summon ${goal} pets` },
   { type: "equipment", name: "Relic Seeker", goal: 10, scale: 5, description: (goal) => `Summon ${goal} pieces of equipment` },
@@ -256,7 +278,6 @@ const guidedQuests = [
   { type: "training", name: "Dedicated Training", goal: 20, scale: 5, description: (goal) => `Buy ${goal} training upgrades` },
   { type: "arts", name: "Martial Practice", goal: 10, scale: 5, description: (goal) => `Cast ${goal} martial arts` },
   { type: "refine", name: "Relic Smith", goal: 3, scale: 1, description: (goal) => `Refine equipment ${goal} times` },
-  { type: "petUpgrades", name: "Spirit Bond", goal: 10, scale: 5, description: (goal) => `Upgrade pets ${goal} times` },
 ];
 function guidedQuestForStep(step) {
   const index = step % guidedQuests.length;
@@ -291,11 +312,10 @@ const dailyTasks = [
   ["Celestial Challenge", 1, "Spire floors cleared"],
 ];
 const achievements = [
-  ["First Blood", "foes", 10, "100 Gold"],
-  ["Veteran Slayer", "foes", 50, "300 Gold"],
-  ["Hundred Foes", "foes", 100, "600 Gold"],
-  ["Zone Breaker", "bosses", 1, "250 Gold"],
-  ["Spire Climber", "floors", 5, "500 Gold"],
+  ["Master Summoner", "summons", 1000, 25000, "Complete 1,000 summons"],
+  ["Zone Conqueror", "zones", 10, 5000, "Clear Zone 10"],
+  ["Thousand Foes", "foes", 1000, 10000, "Defeat 1,000 enemies"],
+  ["Spire Legend", "tower", 50, 25000, "Clear Spire Floor 50"],
 ];
 try {
   const savedAchievements = JSON.parse(
@@ -306,7 +326,7 @@ try {
       ...state.achievements,
       ...savedAchievements,
       claimed: Array.isArray(savedAchievements.claimed)
-        ? savedAchievements.claimed
+        ? savedAchievements.claimed.filter((id) => typeof id === "string")
         : [],
     };
   }
@@ -343,9 +363,64 @@ try {
         Math.max(0, Math.min(task[1], Number(savedDaily.progress[i]) || 0)),
       ),
       claimed: dailyTasks.map((_, i) => Boolean(savedDaily.claimed[i])),
+      dungeonRuns: Array.from({ length: 4 }, (_, i) => Math.max(0, Math.min(3, Math.floor(Number(savedDaily.dungeonRuns?.[i]) || 0)))),
     };
   }
 } catch (e) {}
+try {
+  const savedPets = JSON.parse(localStorage.getItem("blade-samsara-pets") || "null");
+  if (savedPets) {
+    state.ownedPets = Array.isArray(savedPets.ownedPets) ? savedPets.ownedPets : [];
+    state.activePet = savedPets.activePet === null ? null : Number(savedPets.activePet);
+  }
+  normalizeOwnedPets();
+} catch (e) {}
+try {
+  const savedOffline = JSON.parse(localStorage.getItem("blade-samsara-offline") || "null");
+  if (savedOffline) {
+    state.offlineLevels = Math.max(0, Math.min(12, Number(savedOffline.offlineLevels) || 0));
+    state.offlineLastClaim = Math.max(0, Number(savedOffline.offlineLastClaim) || Date.now());
+  }
+} catch (e) {}
+try {
+  const savedFull = JSON.parse(localStorage.getItem("blade-samsara-save") || "null");
+  if (savedFull && typeof savedFull === "object") {
+    const arraysToKeep = ["training","goldTraining","perks","mastery","artPerks","artCooldowns","unlockedArts","equippedArts","unlockedMethods","methodMastery","ownedGear","ownedPets","achievements","daily"];
+    Object.keys(savedFull).forEach((key) => {
+      if (key === "offlineLevels" || key === "offlineLastClaim") return;
+      if (key in state) state[key] = savedFull[key];
+    });
+    const savedResonanceZones = Number(savedFull.resonanceZones);
+    state.resonanceZones = Number.isFinite(savedResonanceZones)
+      ? Math.max(0, Math.floor(savedResonanceZones))
+      : Math.max(0, Math.floor(Number(savedFull.cycle) || 0));
+    const legacyRealmPostPeak = Math.max(0, Math.floor(Number(savedFull.realmPostPeak) || 0));
+    if (legacyRealmPostPeak > 0) {
+      state.realm = realms.length;
+      state.tier = 0;
+      state.realm14Increments = Math.min(MAX_REALM14_INCREMENTS, Math.max(0, Math.round((Math.pow(2, legacyRealmPostPeak - 1) - 1) / 0.26)));
+    } else {
+      state.realm14Increments = Math.min(MAX_REALM14_INCREMENTS, Math.max(0, Math.floor(Number(state.realm14Increments) || 0)));
+    }
+    // Combo automation now follows the Auto control; normalize legacy save data.
+    state.comboMode = state.auto ? "auto" : "off";
+    state.meridians = Array.isArray(savedFull.meridians) ? Array.from({ length: 8 }, (_, i) => Math.max(0, Math.min(1, Math.floor(Number(savedFull.meridians[i]) || 0)))) : Array(8).fill(0);
+    state.meridianSparks = Array.isArray(savedFull.meridianSparks) ? Array.from({ length: 8 }, (_, i) => Math.max(0, Math.floor(Number(savedFull.meridianSparks[i]) || 0))) : Array(8).fill(0);
+    state.battleSpeed = savedFull.battleSpeed === 2 ? 2 : 1;
+    state.sovereignComboCooldown = Math.max(0, Math.min(SOVEREIGN_COMBO_COOLDOWN, Number(savedFull.sovereignComboCooldown) || 0));
+    for (let i = 1; i < state.meridians.length; i++) {
+      if (!state.meridians[i - 1]) state.meridians[i] = 0;
+    }
+    state.meridianSparks = state.meridianSparks.map((sparks, i) => state.meridians[i] ? Math.min(1, sparks) : 0);
+  }
+} catch (e) {}
+state.dungeonTier = Array.from({ length: 4 }, (_, i) =>
+  Math.max(1, Math.floor(Number(state.dungeonTier?.[i]) || 1)),
+);
+function persistFullSave() {
+  try { localStorage.setItem("blade-samsara-save", JSON.stringify(state)); } catch (e) {}
+  persistDaily(); persistAchievements(); persistPets(); persistOffline();
+}
 const upgrades = [
   ["Might", "Attack power", "ATK"],
   ["Vitality", "Maximum health", "HP"],
@@ -370,74 +445,154 @@ function costs(i) {
   );
 }
 function effectiveTrainingLevel(i) {
-  return state.training[i] + state.goldTraining[i] * 5;
+  // Kept as the Silver level API. Gold is applied separately as a true multiplier.
+  return state.training[i];
+}
+function silverTrainingEffect(i, level = state.training[i]) {
+  const perLevel = [5, 5, 0.01, 0.5, 1.8][i];
+  return level * perLevel * Math.pow(1.5, Math.floor(level / 25));
+}
+
+function goldTrainingEffect(i, level = state.goldTraining[i] || 0) {
+  const perLevel = { 0: 0.125, 1: 0.125, 2: 0.05, 3: 0.025, 4: 0.09 }[i] || 0;
+  return level * perLevel * Math.pow(1.5, Math.floor(level / 25));
+}
+function goldTrainingMultiplier(i) {
+  return 1 + goldTrainingEffect(i);
+}
+function isRealm14() {
+  return state.realm >= realms.length;
+}
+function playerRealmName() {
+  return isRealm14()
+    ? `Demigod${state.realm14Increments > 0 ? ` +${state.realm14Increments}` : ""}`
+    : realms[Math.min(state.realm, realms.length - 1)] || realms[realms.length - 1];
+}
+function realmStageName() {
+  return isRealm14() ? "" : ["Early", "Mid", "Peak"][state.tier] || "Early";
 }
 function realmMultiplier() {
-  return Math.pow(2, state.realm);
+  if (isRealm14()) {
+    return Math.pow(2, state.realm) * (1 + state.realm14Increments * 0.26);
+  }
+  return Math.pow(2, state.realm) * (1 + state.tier * 0.25);
+}
+function meridianBonus(index, amount) {
+  if (!state.meridians[index]) return 1;
+  return 1 + amount * (state.meridianSparks[index] ? 2 : 1);
+}
+function realmBreakthroughRequirement(realm = state.realm) {
+  return Math.floor(350 * Math.pow(3.5, realm));
+}
+function realmStageRequirementLog10(realm = state.realm, tier = state.tier) {
+  const progressionStep = realm >= realms.length ? state.realm14Increments : tier;
+  return Math.log10(realmBreakthroughRequirement(realm)) + progressionStep * Math.log10(2.25);
+}
+function realmStageRequirement(realm = state.realm, tier = state.tier) {
+  const progressionStep = realm >= realms.length ? state.realm14Increments : tier;
+  const baseRequirement = realmBreakthroughRequirement(realm);
+  const multiplier = Math.pow(2.25, progressionStep);
+  const requirement = baseRequirement * multiplier;
+  return Number.isFinite(requirement) ? Math.floor(requirement) : Infinity;
+}
+function formatRealmRequirement(requirement) {
+  if (requirement < MAX_QI_REQUIREMENT) return fmt(requirement);
+  const log10Requirement = realmStageRequirementLog10();
+  const exponent = Math.floor(log10Requirement);
+  const leadingDigits = Math.pow(10, log10Requirement - exponent).toFixed(2);
+  return `≈${leadingDigits}e${exponent}`;
+}
+function requiredClearedZone(realm = state.realm) {
+  return realm + 1;
+}
+function zoneRequirementMet(realm = state.realm) {
+  return state.zone > requiredClearedZone(realm);
 }
 function totalAtk() {
   const methodBonus = { 1: 8, 2: 5, 3: 15, 4: 10 }[state.method] || 0;
   return (
-    (25 + state.realm * 32) *
-    (1 + effectiveTrainingLevel(0) * 0.025) *
+    ((25 + state.realm * 32) + silverTrainingEffect(0)) *
     realmMultiplier() *
-    (1 + (gearBonus("atk") + methodBonus) / 100) *
-    (1 + state.perks[3] * 0.05)
+    goldTrainingMultiplier(0) *
+    (1 + (gearBonus("atk") + petBonus("atk") + methodBonus) / 100) *
+    (1 + state.perks[3] * 0.05) *
+    meridianBonus(7, 0.12)
   );
 }
 function maxHp() {
   return (
-    (120 + state.realm * 140) *
-    (1 + effectiveTrainingLevel(1) * 0.025) *
+    ((120 + state.realm * 140) + silverTrainingEffect(1)) *
     realmMultiplier() *
+    goldTrainingMultiplier(1) *
     (1 +
-      (gearBonus("hp") +
+      (gearBonus("hp") + petBonus("hp") +
         (state.method === 0 ? 2 : 0) +
         (state.method === 2 ? 12 : 0)) /
         100) *
-    (1 + state.perks[4] * 0.05)
+    (1 + state.perks[4] * 0.05) *
+    meridianBonus(6, 0.12)
   );
 }
+function gearOwnedBonus(key) {
+  return state.ownedGear.reduce((sum, g) => {
+    if (g.bonusType !== key) return sum;
+    const stars = g.stars || 1;
+    return sum + (g.ownedBonus || g.bonus || 0) * stars;
+  }, 0);
+}
+function gearEquippedBonus(key) {
+  return state.ownedGear.reduce((sum, g) => {
+    if (!g.equipped || g.bonusType !== key) return sum;
+    return sum + (g.equippedBonus || g.bonus || 0);
+  }, 0);
+}
 function gearBonus(key) {
-  return state.ownedGear.reduce(
-    (a, g) => a + (g.equipped && g.bonusType === key ? g.bonus : 0),
-    0,
-  );
+  return gearOwnedBonus(key) + gearEquippedBonus(key);
 }
 function critStats() {
   const artCrit = state.artPerks.reduce(
       (sum, p, i) => sum + (state.equippedArts.includes(i) && p === 2 ? 5 : 0),
       0,
     ),
-    baseChance =
-      effectiveTrainingLevel(3) * 0.5 + (state.method === 3 ? 8 : 0) + artCrit,
-    overflow = Math.max(0, baseChance - 100);
+    baseChance = silverTrainingEffect(3) + (state.method === 3 ? 8 : 0) + artCrit;
+  const goldCritChance = goldTrainingEffect(3) * 100;
+  const finalChance = baseChance + goldCritChance;
+  const overflow = Math.max(0, finalChance - 100);
   return {
-    chance: Math.min(100, baseChance),
-    damage: 200 + overflow * 0.5,
+    chance: Math.min(100, finalChance),
+    damage: (200 + overflow * 0.5) * meridianBonus(2, 0.12),
     overflow,
   };
 }
 function attackInterval() {
-  return Math.max(
-    50,
-    1000 / (1 + effectiveTrainingLevel(2) * 0.01 + (state.method === 1 ? 0.04 : 0)),
-  );
+  const attacksPerSecond =
+    1 + silverTrainingEffect(2) +
+    (state.method === 1 ? 0.04 : 0);
+  const meridianSpeed = meridianBonus(1, 0.1);
+  return Math.max(50, 1000 / (attacksPerSecond * goldTrainingMultiplier(2) * meridianSpeed));
+}
+function resonanceMultiplier() {
+  return 1 + state.resonanceZones * 0.1;
+}
+function enemyRebirthMultiplier() {
+  return 1 + Math.max(0, Number(state.cycle) || 0);
 }
 function qiGainPerSecond() {
   return (
-    (2 + effectiveTrainingLevel(4) * 1.8) *
+    (1 + silverTrainingEffect(4)) *
+    goldTrainingMultiplier(4) *
     realmMultiplier() *
-    (1 + state.cycle * 0.1) *
+    resonanceMultiplier() *
     (1 + state.perks[0] * 0.05) *
-    (1 + ({ 0: 0.05, 4: 0.2 }[state.method] || 0))
+    (1 + ({ 0: 0.05, 4: 0.2 }[state.method] || 0)) *
+    meridianBonus(3, 0.15)
   );
 }
 function cp() {
   return Math.floor(
     totalAtk() * 4 +
       maxHp() * 0.45 +
-      effectiveTrainingLevel(2) * 18 +
+      silverTrainingEffect(2) * 1800 +
       critStats().damage * 0.5 +
       state.equippedArts.reduce((s, i) => s + artsData[i][2] * 0.2, 0),
   );
@@ -475,20 +630,73 @@ function persistAchievements() {
     );
   } catch (e) {}
 }
+function persistPets() {
+  try {
+    localStorage.setItem("blade-samsara-pets", JSON.stringify({ ownedPets: state.ownedPets, activePet: state.activePet }));
+  } catch (e) {}
+}
+function persistOffline() {
+  try {
+    localStorage.setItem("blade-samsara-offline", JSON.stringify({
+      offlineLevels: state.offlineLevels,
+      offlineLastClaim: state.offlineLastClaim,
+    }));
+  } catch (e) {}
+}
+function updateOfflineLevels() {
+  const now = Date.now();
+  const elapsed = Math.max(0, now - (state.offlineLastClaim || now));
+  const pending = Math.floor(elapsed / (2 * 60 * 60 * 1000));
+  state.offlineLevels = Math.min(12, (state.offlineLevels || 0) + pending);
+  if (pending > 0) {
+    state.offlineLastClaim = (state.offlineLastClaim || now) + pending * 2 * 60 * 60 * 1000;
+    state.offlineSilver = (state.offlineSilver || 0) + pending * 100 * Math.max(1, state.zone);
+    state.offlineQi = (state.offlineQi || 0) + pending * 3600 * qiGainPerSecond();
+  }
+  if (!state.offlineLastClaim) state.offlineLastClaim = now;
+  persistOffline(); persistFullSave();
+  return state.offlineLevels;
+}
+function claimOfflineKarma() {
+  updateOfflineLevels();
+  if (!state.offlineLevels) return toast("No Offline Progress ready");
+  const levels = state.offlineLevels;
+  state.karma += levels * 10;
+  state.silver += state.offlineSilver || 0;
+  state.qi += state.offlineQi || 0;
+  state.offlineLevels = 0;
+  state.offlineSilver = 0;
+  state.offlineQi = 0;
+  persistOffline(); persistFullSave();
+  render();
+  toast(`Claimed ${levels * 10} Karma, Silver, and Spirit Qi`);
+}
+window.addEventListener("beforeunload", () => { persistOffline(); persistPets(); persistFullSave(); });
+function safeResetGame() {
+  if (!confirm("Reset all Blade of Samsara progress? This cannot be undone.")) return;
+  localStorage.removeItem("blade-samsara-save");
+  localStorage.removeItem("blade-samsara-daily");
+  localStorage.removeItem("blade-samsara-achievements");
+  localStorage.removeItem("blade-samsara-pets");
+  localStorage.removeItem("blade-samsara-offline");
+  location.reload();
+}
 function addAchievementProgress(type, amount = 1) {
-  state.achievements[type] = (state.achievements[type] || 0) + amount;
+  state.achievements[type] = type === "tower"
+    ? Math.max(state.achievements[type] || 0, amount)
+    : (state.achievements[type] || 0) + amount;
   persistAchievements();
 }
 function claimAchievement(i) {
   const a = achievements[i];
   if (
     !a ||
-    state.achievements.claimed.includes(i) ||
-    state.achievements[a[1]] < a[2]
+    state.achievements.claimed.includes(a[0]) ||
+    (state.achievements[a[1]] || 0) < a[2]
   )
     return;
-  state.achievements.claimed.push(i);
-  state.gold += [100, 300, 600, 250, 500][i] * 10;
+  state.achievements.claimed.push(a[0]);
+  state.gold += a[3];
   persistAchievements();
   render();
   openDaily();
@@ -500,6 +708,7 @@ function ensureDaily() {
       date: dailyDate(),
       progress: [0, 0, 0],
       claimed: [false, false, false],
+      dungeonRuns: [0, 0, 0, 0],
       guidedStep: state.daily.guidedStep,
       guidedProgress: state.daily.guidedProgress,
       guidedClaimed: state.daily.guidedClaimed,
@@ -523,22 +732,41 @@ function updateHud() {
   $("cp").textContent = fmt(cp());
   $("stage").textContent = `ZONE ${state.zone} · STAGE ${state.stage}`;
   $("realmBadge").textContent =
-    `${realms[state.realm].toUpperCase()} · ${["EARLY", "MID", "PEAK"][state.tier]}`;
+    [playerRealmName(), realmStageName()].filter(Boolean).join(" · ").toUpperCase();
   $("cycleCount").textContent = state.cycle;
-  $("resonance").textContent = "×" + (1 + state.cycle * 0.1).toFixed(2);
+  $("resonance").textContent = "×" + resonanceMultiplier().toFixed(2);
   $("karma").textContent = fmt(state.karma);
+  if ($("speedBtn")) $("speedBtn").textContent = `SPEED: ${state.battleSpeed || 1}X`;
   $("heroHp").style.width = Math.max(0, (state.heroHp / maxHp()) * 100) + "%";
   $("enemyHp").style.width =
     Math.max(0, (state.enemyHp / state.enemyMax) * 100) + "%";
-  $("ultimate").style.setProperty("--charge", `${state.charge}%`);
-  $("ultimate").classList.toggle("ult-ready", state.charge >= 100);
-  $("autoBtn").textContent = `AUTO: ${state.auto ? "ON" : "OFF"}`;
+  const comboEquipped = state.equippedArts.includes(0) && state.equippedArts.includes(1);
+  const comboReady = comboEquipped && state.sovereignComboCooldown <= 0;
+  const ultimateReady = !comboEquipped && state.charge >= 100;
+  const comboProgress = 100 * (1 - state.sovereignComboCooldown / SOVEREIGN_COMBO_COOLDOWN);
+  $("ultimate").style.setProperty("--charge", `${comboEquipped ? comboProgress : state.charge}%`);
+  $("ultimate").classList.toggle("ult-ready", comboReady || ultimateReady);
+  $("ultimate").title = comboEquipped
+    ? comboReady
+      ? `Sovereign Combo ready · ${SOVEREIGN_COMBO_COOLDOWN}s cooldown`
+      : `Sovereign Combo · Ready in ${state.sovereignComboCooldown.toFixed(1)}s`
+    : ultimateReady
+      ? "Trigger Abyssal Ultimate"
+      : "Abyssal Ultimate charging";
+  $("ultimate").setAttribute("aria-label", $("ultimate").title);
+  $("ultimate").querySelector("span").textContent =
+    comboEquipped && !comboReady ? Math.ceil(state.sovereignComboCooldown) : "✦";
+  $("autoBtn").textContent = `AUTO/COMBO: ${state.auto ? "ON" : "OFF"}`;
   $("battleBtn").textContent = `BATTLE: ${state.battleActive ? "ON" : "OFF"}`;
   $("battleBtn").classList.toggle("battle-paused", !state.battleActive);
   $("fightBoss").style.display = state.stage === 49 ? "inline-block" : "none";
   if (state.activePet !== null && typeof petData !== "undefined" && petData[state.activePet]) {
     $("petIcon").textContent = petData[state.activePet][1];
     $("petName").textContent = petData[state.activePet][0];
+    $("petSkillName").textContent = `${petData[state.activePet][2]} Skill`;
+    $("petSkillStatus").textContent = state.petSkillCooldown > 0
+      ? `Ready in ${state.petSkillCooldown.toFixed(1)}s`
+      : "Skill · READY";
     $("petCompanion").classList.add("visible");
   } else $("petCompanion").classList.remove("visible");
   document.querySelectorAll('[id^="art-state-"]').forEach((el) => {
@@ -602,7 +830,7 @@ function openDaily() {
         done = progress >= task[1],
         claimed = state.daily.claimed[i];
       const rewards = ["1000 Gold · 1 Art Shard", "1500 Gold · 80 Spirit Qi", "1000 Gold · 3 Refine Shards · 2 Art Shards"];
-      return `<div class="card"><div class="card-title">${task[0]} <span class="tag">${claimed ? "CLAIMED" : `${progress}/${task[1]}`}</span></div><div class="item-desc">${task[1]} ${task[2]}</div><div class="progress"><i style="width:${Math.min(100, (progress / task[1]) * 100)}%"></i></div><div class="item-meta"><span>Reward: ${rewards[i]}</span><button class="claim" onclick="claimDaily(${i})" ${!done || claimed ? "disabled" : ""}>${claimed ? "CLAIMED" : "CLAIM"}</button></div></div>`;
+      return `<div class="card quest-card"><div class="card-title">Daily · ${task[0]} <span class="tag">${claimed ? "CLAIMED" : done ? "READY" : `${progress}/${task[1]}`}</span></div><div class="item-desc"><b>Goal:</b> ${task[1]} ${task[2]}</div><div class="item-desc"><b>Reward:</b> ${rewards[i]}</div><div class="progress"><i style="width:${Math.min(100, (progress / task[1]) * 100)}%"></i></div><div class="item-actions"><button class="claim" onclick="claimDaily(${i})" ${!done || claimed ? "disabled" : ""}>${claimed ? "CLAIMED" : done ? "CLAIM REWARD" : "IN PROGRESS"}</button></div></div>`;
     })
     .join("");
   const activeQuest = guidedQuestData();
@@ -611,7 +839,8 @@ function openDaily() {
     activeQuest.type === "might"
       ? Math.min(activeQuest.goal, state.training[0])
       : state.daily.guidedProgress;
-  const activeGuidedHTML = `<div class="card"><div class="card-title">Quest ${activeQuest.index + 1} · ${activeQuest.name} <span class="tag">${activeProgress}/${activeQuest.goal}</span></div><div class="item-desc">${activeQuest.description} · Reward: ${activeReward.silver} Silver, ${activeReward.gold} Gold, ${activeReward.qi} Spirit Qi, ${activeReward.artShards} Art Shard</div><div class="progress"><i style="width:${Math.min(100, (activeProgress / activeQuest.goal) * 100)}%"></i></div><div class="item-actions"><button class="claim" onclick="claimGuidedQuest(${activeQuest.index})" ${activeProgress < activeQuest.goal ? "disabled" : ""}>CLAIM</button></div></div>`;
+  const guidedReady = activeProgress >= activeQuest.goal;
+  const activeGuidedHTML = `<div class="card quest-card"><div class="card-title">Quest ${activeQuest.index + 1} · ${activeQuest.name} <span class="tag">${guidedReady ? "READY" : `${activeProgress}/${activeQuest.goal}`}</span></div><div class="item-desc"><b>Goal:</b> ${activeQuest.description}</div><div class="item-desc"><b>Reward:</b> ${activeReward.silver} Silver · ${activeReward.gold} Gold · ${activeReward.qi} Spirit Qi · ${activeReward.artShards} Art Shard</div><div class="progress"><i style="width:${Math.min(100, (activeProgress / activeQuest.goal) * 100)}%"></i></div><div class="item-actions"><button class="claim" onclick="claimGuidedQuest(${activeQuest.index})" ${!guidedReady ? "disabled" : ""}>${guidedReady ? "CLAIM REWARD" : "IN PROGRESS"}</button></div></div>`;
   const upcomingGuidedHTML = Array.from({ length: 3 }, (_, offset) => {
     const quest = guidedQuestForStep(activeQuest.index + offset + 1);
     return `<div class="card"><div class="card-title">Up next · ${quest.name}</div><div class="item-desc">${quest.description}</div></div>`;
@@ -620,9 +849,9 @@ function openDaily() {
   const achievementHTML = achievements
     .map((a, i) => {
       const progress = Math.min(a[2], state.achievements[a[1]] || 0),
-        claimed = state.achievements.claimed.includes(i);
-      const rewardGold = [100, 300, 600, 250, 500][i] * 10;
-      return `<div class="card"><div class="card-title">${a[0]} <span class="tag">${claimed ? "CLAIMED" : `${progress}/${a[2]}`}</span></div><div class="item-desc">${a[1]} · Reward: ${rewardGold} Gold</div><div class="progress"><i style="width:${(progress / a[2]) * 100}%"></i></div><div class="item-meta"><span>${claimed ? "Reward collected" : "Milestone reward"}</span><button class="claim" onclick="claimAchievement(${i})" ${progress < a[2] || claimed ? "disabled" : ""}>${claimed ? "CLAIMED" : "CLAIM"}</button></div></div>`;
+        claimed = state.achievements.claimed.includes(a[0]),
+        ready = progress >= a[2];
+      return `<div class="card quest-card"><div class="card-title">Achievement · ${a[0]} <span class="tag">${claimed ? "CLAIMED" : ready ? "READY" : `${progress}/${a[2]}`}</span></div><div class="item-desc"><b>Goal:</b> ${a[4]}</div><div class="item-desc"><b>Reward:</b> ${a[3]} Gold</div><div class="progress"><i style="width:${Math.min(100, (progress / a[2]) * 100)}%"></i></div><div class="item-actions"><button class="claim" onclick="claimAchievement(${i})" ${!ready || claimed ? "disabled" : ""}>${claimed ? "CLAIMED" : ready ? "CLAIM REWARD" : "IN PROGRESS"}</button></div></div>`;
     })
     .join("");
   modal.innerHTML = `<button class="modal-close" onclick="closeModal()">×</button><h2>Quests</h2><div class="subtabs quest-tabs">${tabs}</div>${state.questTab === "DAILY" ? `<p class="muted">Daily progress resets with your local date.</p>${dailyHTML}` : state.questTab === "GUIDED" ? `<p class="muted">Endless guided objectives. Complete them in order; goals and Gold rewards grow as you progress.</p>${guidedContent}` : `<p class="muted">Permanent milestones unlock larger Gold rewards.</p>${achievementHTML}`}`;
@@ -704,12 +933,20 @@ function trainingHTML() {
   const stats = [["ATK",fmt(totalAtk())],["HP",fmt(maxHp())],["DPS",fmt(totalAtk()*(1000/attackInterval())*.925*(1+(crit.chance/100)*(crit.damage/100-1)))],["CRIT RATE",`${crit.chance.toFixed(1)}%`],["CRIT DMG",`${crit.damage.toFixed(1)}%`],["SPD",`${(1000/attackInterval()).toFixed(2)}x`]];
   const subtabs = `<div class="subtabs"><button class="${state.trainingSub === "SILVER" ? "active" : ""}" onclick="setTrainingSub('SILVER')">SILVER TRAINING</button><button class="${state.trainingSub === "GOLD" ? "active" : ""}" onclick="setTrainingSub('GOLD')">GOLD MULTIPLIER</button></div>`;
   const effectValue = (i, level, gold = false) => {
-    const rates = gold
-      ? [12.5, 12.5, 5, 2.5, 9]
-      : [2.5, 2.5, 1, 0.5, 1.8];
-    return i === 4
-      ? `+${fmt(level * rates[i])} Qi/s`
-      : `+${(level * rates[i]).toFixed(1)}% ${["ATK", "HP", "speed", "crit"][i]}`;
+    if (gold) {
+      const effect = goldTrainingEffect(i, level);
+      if (i === 3) return `+${(effect * 100).toFixed(1)}% Crit Rate`;
+      const multiplier = (1 + effect).toFixed(2);
+      return i === 4
+        ? `×${multiplier} Qi/s multiplier`
+        : `×${multiplier} ${["ATK", "HP", "Attack Speed"][i]} multiplier`;
+    }
+    const effect = silverTrainingEffect(i, level);
+    if (i === 0) return `+${fmt(effect)} ATK`;
+    if (i === 1) return `+${fmt(effect)} HP`;
+    if (i === 2) return `+${effect.toFixed(2)}x Attack Speed`;
+    if (i === 3) return `+${effect.toFixed(1)}% Crit Rate`;
+    return `+${fmt(effect)} Qi/s`;
   };
   const silverRows = upgrades
     .map((u, i) => {
@@ -721,53 +958,69 @@ function trainingHTML() {
     .map((u, i) => {
       const lv = state.goldTraining[i];
       const cost = Math.floor(100 * Math.pow(1.22, lv));
-      return `<div class="card upgrade"><div><div class="name">Gold ${u[0]} <span class="muted">Lv. ${lv}</span></div><div class="effect">${effectValue(i, lv, true)} → <span class="gold">${effectValue(i, lv + 1, true)}</span></div><div class="milestone">Each Gold level gives 5× the Silver effect (${effectValue(i, 5)}).</div></div><button class="cost" onclick="buyGoldUpgrade(${i})" ${state.gold < cost ? "disabled" : ""}>${fmt(cost)} Gold</button></div>`;
+      return `<div class="card upgrade"><div><div class="name">Gold ${u[0]} <span class="muted">Lv. ${lv}</span></div><div class="effect">${effectValue(i, lv, true)} → <span class="gold">${effectValue(i, lv + 1, true)}</span></div><div class="milestone">Gold multiplier bonus increases by ×1.5 every 25 levels; Silver training remains additive.</div></div><button class="cost" onclick="buyGoldUpgrade(${i})" ${state.gold < cost ? "disabled" : ""}>${fmt(cost)} Gold</button></div>`;
     })
     .join("");
   return `<div class="stats">${stats.map(s=>`<div class="stat"><b>${s[1]}</b><small>${s[0]}</small></div>`).join("")}</div>${subtabs}${state.trainingSub === "SILVER" ? silverRows : goldRows}`;
 }
 function setTrainingSub(s){state.trainingSub=s;render()}
-function buyGoldUpgrade(i){const lv=state.goldTraining[i];const cost=Math.floor(100*Math.pow(1.22,lv));if(state.gold<cost)return toast("Not enough Gold");state.gold-=cost;state.goldTraining[i]++;render();toast(`Gold ${upgrades[i][0]} multiplier increased`) }
+function buyGoldUpgrade(i) {
+  const level = state.goldTraining[i];
+  const cost = Math.floor(100 * Math.pow(1.22, level));
+  if (state.gold < cost) return toast("Not enough Gold");
+  state.gold -= cost;
+  state.goldTraining[i]++;
+  const reachedMilestone = state.goldTraining[i] % 25 === 0;
+  persistFullSave();
+  render();
+  toast(`Gold ${upgrades[i][0]} multiplier increased${reachedMilestone ? " · milestone reached! ×1.5 bonus" : ""}`);
+}
 function artsHTML() {
   const tabs = `<div class="subtabs"><button class="${state.subtab === "ARTS" ? "active" : ""}" onclick="setSub('ARTS')">MARTIAL ARTS</button><button class="${state.subtab === "METHODS" ? "active" : ""}" onclick="setSub('METHODS')">CULTIVATION METHODS</button></div>`;
   return tabs + (state.subtab === "METHODS" ? methodListHTML() : artListHTML());
 }
 function artListHTML() {
-  return artsData
+  return `<div class="progress-list art-list">` + artsData
     .map((a, i) => {
       const unlocked = state.unlockedArts.includes(i),
         equipped = state.equippedArts.includes(i),
         master = state.mastery[i],
-        tier = Math.min(8, Math.floor(master / 100));
-      return `<div class="item"><div class="item-top"><span class="item-name">${a[0]}</span><span class="tag">${a[1]} PATH</span></div><div class="item-desc">${a[5]}</div><div class="item-meta"><span>${fmt(a[2])} Power × ${a[3]} hits</span><span>${a[4]}s CD</span><span>~${fmt((a[2] * a[3]) / a[4])} DPS</span></div><div class="item-meta" style="margin-top:4px"><span>✧ Combo: ${a[6]}</span><span id="art-state-${i}">${equipped ? (state.artCooldowns[i] > 0 ? `Ready in ${state.artCooldowns[i].toFixed(1)}s` : "Equipped · Ready") : unlocked ? "Unequipped" : "Locked · " + fmt((1 + i) * 100) + " Gold"}</span></div><div class="item-meta"><span>Perk: ${state.artPerks[i] < 0 ? "Unforged" : ["Keen Edge · +10% power", "Flowing Qi · +20% charge", "Critical Intent · +5% crit"][state.artPerks[i]]}</span></div><div class="mastery"><div class="mastery-head"><span>${tiers[tier]} Mastery</span><span>${Math.floor(master % 100)}/100 · +${(tier + 1) * 5}% power</span></div><div class="tierbar"><i style="width:${master % 100}%"></i></div></div><div class="item-actions"><button class="btn ${equipped ? "secondary" : ""}" onclick="${unlocked ? `equipArt(${i})` : `unlockArt(${i})`}">${unlocked ? (equipped ? "UNEQUIP" : "EQUIP") : "UNLOCK · " + fmt((1 + i) * 100) + " GOLD"}</button><button class="btn secondary" onclick="rerollArt(${i})" ${!unlocked ? "disabled" : ""}>REROLL PERK</button></div></div>`;
+        tier = Math.min(8, Math.floor(master / 100)),
+        progress = master % 100,
+        perk = state.artPerks[i] < 0 ? "Unforged" : ["Keen Edge · +10% power", "Flowing Qi · +20% charge", "Critical Intent · +5% crit"][state.artPerks[i]],
+        rarity = ["Apprentice","Initiate","Master","Grandmaster","Legendary"][Math.min(4, tier)];
+      return `<div class="progress-card art-card ${equipped ? "is-equipped" : ""} ${unlocked ? "" : "is-locked"}"><div class="progress-card-head"><div><span class="progress-rank">${rarity} Art</span><div class="item-name">${a[0]}</div></div><span class="tag">${a[1]} PATH</span></div><div class="item-desc">${a[5]}</div><div class="progress-metrics"><div><span>Power</span><b>${fmt(a[2])}</b></div><div><span>Hits</span><b>${a[3]}</b></div><div><span>Cooldown</span><b>${a[4]}s</b></div><div><span>Est. DPS</span><b>${fmt((a[2] * a[3]) / a[4])}</b></div></div><div class="progress-traits"><span>Combo · ${a[6]}</span><span>Perk · ${perk}</span></div><div class="mastery"><div class="mastery-head"><span>${tiers[tier]} Mastery</span><span>${Math.floor(progress)}/100 · +${(tier + 1) * 5}% power</span></div><div class="tierbar"><i style="width:${progress}%"></i></div></div><div class="item-actions"><button class="btn ${equipped ? "secondary" : ""}" onclick="${unlocked ? `equipArt(${i})` : `unlockArt(${i})`}">${unlocked ? (equipped ? "UNEQUIP" : "EQUIP") : "UNLOCK · " + fmt((1 + i) * 100) + " GOLD"}</button><button class="btn secondary" onclick="rerollArt(${i})" ${!unlocked ? "disabled" : ""}>REROLL PERK</button></div></div>`;
     })
-    .join("");
+    .join("") + `</div>`;
 }
 function methodListHTML() {
-  return methodsData
+  const icons = ["☯", "〰", "▰", "✦", "☀"];
+  return `<div class="progress-list method-list">` + methodsData
     .map((m, i) => {
       const unlocked = state.unlockedMethods.includes(i),
-        active = state.method === i;
-      return `<div class="item"><div class="item-top"><span class="item-name">${m[0]}</span><span class="tag">${m[1]} PATH</span></div><div class="item-desc">${m[4]}</div><div class="item-meta"><span>Passive: ${m[2]}</span><span>Mastery ${tiers[Math.min(8, Math.floor(state.methodMastery[i] / 100))]}</span></div><div class="mastery"><div class="mastery-head"><span>Mastery progress</span><span>${Math.floor(state.methodMastery[i] % 100)}/100</span></div><div class="tierbar"><i style="width:${state.methodMastery[i] % 100}%"></i></div></div><div class="item-actions"><button class="btn ${active ? "secondary" : ""}" onclick="${unlocked ? `equipMethod(${i})` : `unlockMethod(${i})`}">${unlocked ? (active ? "ACTIVE" : "EQUIP") : `UNLOCK · ${fmt([0, 180, 650, 1600, 4200][i])} GOLD`}</button></div></div>`;
+        active = state.method === i,
+        mastery = state.methodMastery[i],
+        tier = Math.min(8, Math.floor(mastery / 100)),
+        progress = mastery % 100,
+        rank = tiers[tier];
+      return `<div class="progress-card method-card method-${i} ${active ? "is-equipped" : ""} ${unlocked ? "" : "is-locked"}"><div class="method-sigil"><span>${icons[i]}</span></div><div class="progress-card-body"><div class="progress-card-head"><div><span class="progress-rank">${m[1]} Method</span><div class="item-name">${m[0]}</div></div><span class="tag">${rank}</span></div><div class="item-desc">${m[4]}</div><div class="method-passive"><span>Distinct Passive</span><b>${m[2]}</b></div><div class="mastery"><div class="mastery-head"><span>Mastery · ${tier + 1} of 9</span><span>${Math.floor(progress)}/100</span></div><div class="tierbar"><i style="width:${progress}%"></i></div></div><div class="item-actions"><button class="btn ${active ? "secondary" : ""}" onclick="${unlocked ? `equipMethod(${i})` : `unlockMethod(${i})`}">${unlocked ? (active ? "ACTIVE" : "EQUIP") : `UNLOCK · ${fmt([0, 180, 650, 1600, 4200][i])} GOLD`}</button></div></div></div>`;
     })
-    .join("");
+    .join("") + `</div>`;
 }
 function setSub(s) {
   state.subtab = s;
   render();
 }
 function buyUpgrade(i) {
-  const c = costs(i);
-  if (state.silver < c) return;
-  state.silver -= c;
+  const cost = costs(i);
+  if (state.silver < cost) return toast("Not enough Silver");
+  state.silver -= cost;
   state.training[i]++;
-  addGuidedProgress(
-    i === 0 ? "might" : "training",
-    i === 0 ? state.training[i] : 1,
-  );
-  if (state.training[i] % 25 === 0)
-    toast(`${upgrades[i][0]} milestone! x1.5 boost`);
+  addGuidedProgress(i === 0 ? "might" : "training", i === 0 ? state.training[i] : 1);
+  const reachedMilestone = state.training[i] % 25 === 0;
+  persistFullSave();
   render();
+  toast(`${upgrades[i][0]} upgraded for ${fmt(cost)} Silver${reachedMilestone ? " · milestone reached! x1.5 boost" : ""}`);
 }
 function unlockArt(i) {
   const c = (1 + i) * 100;
@@ -790,10 +1043,10 @@ function equipArt(i) {
 function rerollArt(i) {
   if (state.artShards < 1) return toast("Need 1 Art Shard");
   state.artShards--;
-  const preserved = state.artPerks[i];
-  let rerolled = Math.floor(Math.random() * 3);
-  if (preserved >= 0 && rerolled !== preserved) rerolled = preserved;
+  let rerolled;
+  do { rerolled = Math.floor(Math.random() * 3); } while (rerolled === state.artPerks[i]);
   state.artPerks[i] = rerolled;
+  persistFullSave();
   toast(
     "Perk reforged: " +
       [
@@ -824,17 +1077,124 @@ function gearHTML() {
   if (state.gearSub === "PETS") return subtabs + petsHTML();
   if (state.gearSub === "SUMMON") return subtabs + summonHTML();
   const slots = ["Weapon","Head","Body","Cape","Aura","Ring"];
-  return subtabs + `<div class="item-top" style="margin-bottom:8px"><span class="item-name">Equipped Relics</span></div><div class="gear-grid">${slots.map(s=>{const g=state.gear[s];return `<div class="item gear-slot gear-${s.toLowerCase()}"><div class="item-top"><span class="item-name">${s}</span><span class="tag">${g ? g.rarity : "EMPTY"}</span></div><div class="item-desc">${g ? `${g.name} · +${g.bonus}${g.bonusType === "atk" ? "% ATK" : g.bonusType === "hp" ? "% HP" : "% Silver"}` : "No relic equipped"}</div>${g ? `<button class="btn secondary" onclick="refineGear('${s}')">REFINE · ${state.refineShards} SHARDS</button>` : ""}</div>`}).join("")}</div><div class="item"><div class="item-top"><span class="item-name">Relic Collection</span><button class="btn" onclick="autoEquip()">AUTO-EQUIP BEST</button></div><div class="gear-matrix">${rarityNames.map(r=>`<button class="rarity ${state.selectedRarity===r?"selected":""}" onclick="selectRarity('${r}')"><span class="r-${r.toLowerCase()}">${r}</span><b>★${Math.min(4,1+Math.floor((state.gearOwned[r]||0)/3))}</b>${state.gearOwned[r]||0} owned</button>`).join("")}</div></div><div class="card"><div class="card-title">Owned Passive Bonuses</div><div class="item-meta"><span>ATK +${gearBonus("atk")}%</span><span>HP +${gearBonus("hp")}%</span><span>Silver +${gearBonus("silver")}%</span><span>Refine Shards: ${state.refineShards}</span></div></div>`;
+  const equippedStrip = slots.map(s=>{const g=state.gear[s];const effectType=g ? (g.bonusType === "atk" ? "ATK" : g.bonusType === "hp" ? "HP" : "Silver") : "";return `<div class="item gear-slot gear-${s.toLowerCase()}"><div class="item-top"><span class="item-name">${s}</span><span class="tag">${g ? g.rarity : "EMPTY"}</span></div><div class="item-desc">${g ? `${g.name}<br><span class="equipped-effect">Equipped +${g.equippedBonus || g.bonus}% ${effectType}</span><br><span class="owned-effect">Owned +${(g.ownedBonus || g.bonus) * (g.stars || 1)}%</span> · ${g.stars || 1}★ · Refine ${g.refineLevel || 0}` : "No relic equipped"}</div>${g ? `<button class="btn secondary" onclick="refineGear('${s}')">REFINE EQUIPPED · ${state.refineShards} SHARDS</button>` : ""}</div>`}).join("");
+  const owned = state.ownedGear
+    .filter(g => state.selectedRarity === "All" || g.rarity === state.selectedRarity)
+    .sort((a,b) => rarityRank(b.rarity)-rarityRank(a.rarity) || b.bonus-a.bonus);
+  const collection = owned.length ? owned.map(g => {
+    const stars = g.stars || Math.max(1, rarityRank(g.rarity)+1);
+    const starsText = "★".repeat(stars);
+    const effectType = g.bonusType === "atk" ? "ATK" : g.bonusType === "hp" ? "HP" : "Silver";
+    const ownedValue = (g.ownedBonus || g.bonus || 0);
+    const equippedValue = g.equippedBonus || g.bonus || 0;
+    return `<div class="owned-gear-card gear-${g.slot.toLowerCase()} ${g.equipped ? "equipped" : ""}"><div class="owned-gear-stars">${starsText}</div><div class="owned-gear-name">${g.name}</div><div class="owned-gear-bonus"><span class="owned-effect">Owned +${ownedValue}% ${effectType}</span><br><span class="equipped-effect">Equipped +${equippedValue}% ${effectType}</span></div><button class="owned-gear-action ${g.equipped ? "remove" : ""}" onclick="${g.equipped ? `unequipGear('${g.slot}')` : `equipOwnedGear('${g.id}')`} ">${g.equipped ? "REMOVE" : "EQUIP"}</button></div>`;
+  }).join("") : `<div class="empty-gear">No equipment in this rarity</div>`;
+  const allSelected = state.selectedRarity === "All" ? "selected" : "";
+  const allFilter = `<button class="rarity ${allSelected}" onclick="selectRarity('All')"><span>All</span><b>★</b>${state.ownedGear.length} owned</button>`;
+  const rarityFilters = rarityNames.map(r => {
+    const selected = state.selectedRarity === r ? "selected" : "";
+    return `<button class="rarity ${selected}" onclick="selectRarity('${r}')"><span class="r-${r.toLowerCase()}">${r}</span><b>★${Math.min(4,1+Math.floor((state.gearOwned[r]||0)/3))}</b>${state.gearOwned[r]||0} owned</button>`;
+  }).join("");
+  const matrix = allFilter + rarityFilters;
+  return subtabs + `<div class="gear-owned-effects"><div class="gear-owned-title">Gear Owned Effects <span>ⓘ</span></div><div class="gear-owned-stats"><div>ATK <b>${gearBonus("atk")}%</b></div><div>HP <b>${gearBonus("hp")}%</b></div><div>Silver <b>${gearBonus("silver")}%</b></div></div></div><div class="item-top equipped-heading"><span class="item-name">Equipped Relics</span><button class="btn" onclick="autoEquip()">AUTO-EQUIP BEST</button></div><div class="gear-grid">${equippedStrip}</div><div class="item"><div class="item-top"><span class="item-name">Relic Collection</span><span class="tag">${owned.length} SHOWN</span></div><div class="gear-matrix">${matrix}</div><div class="owned-gear-grid">${collection}</div></div><div class="card"><div class="card-title">Equipment Resources</div><div class="item-meta"><span>Refine Shards: ${state.refineShards}</span><span>Owned Relics: ${state.ownedGear.length}</span></div></div>`;
 }
 function setGearSub(s) { state.gearSub = s; render(); }
 const petData = [
-  ["Moss Cub", "🌿", "Silver Fang", "Common"], ["Cloud Koi", "🐟", "Qi Ripple", "Fine"],
-  ["Jade Crane", "🕊️", "Windsong", "Rare"], ["Moon Fox", "🦊", "Moonstep", "Exalted"],
-  ["Thunder Tiger", "🐯", "Storm Claw", "Epic"], ["Astral Phoenix", "🦅", "Solar Rebirth", "Mythic"],
-  ["Void Kirin", "🐉", "Void Pulse", "Divine"], ["Celestial Dragon", "🐲", "Heavenfall", "Celestial"]
+  ["Moss Cub", "🌿", "Silver Fang", "Common", "ATK"], ["Cloud Koi", "🐟", "Qi Ripple", "Fine", "HP"],
+  ["Jade Crane", "🕊️", "Windsong", "Rare", "ATK"], ["Moon Fox", "🦊", "Moonstep", "Exalted", "HP"],
+  ["Thunder Tiger", "🐯", "Storm Claw", "Epic", "ATK"], ["Astral Phoenix", "🦅", "Solar Rebirth", "Mythic", "HP"],
+  ["Void Kirin", "🐉", "Void Pulse", "Divine", "ATK"], ["Celestial Dragon", "🐲", "Heavenfall", "Celestial", "ATK"]
 ];
+const petStarThresholds = [1, 3, 5, 7, 9];
+const petSkillStats = [
+  { multiplier: 1.55, cooldown: 5, heal: 0 },
+  { multiplier: 1.2, cooldown: 5.5, heal: 0.06 },
+  { multiplier: 1.45, cooldown: 4.5, heal: 0 },
+  { multiplier: 1.25, cooldown: 5, heal: 0.08 },
+  { multiplier: 1.8, cooldown: 6, heal: 0 },
+  { multiplier: 1.35, cooldown: 6.5, heal: 0.12 },
+  { multiplier: 2, cooldown: 7, heal: 0 },
+  { multiplier: 2.4, cooldown: 8, heal: 0 },
+];
+
+function normalizePet(pet) {
+  const count = Math.max(1, Number(pet.count) || 1);
+  const legacyLevel = Math.max(1, Number(pet.level) || 1);
+  let stars = Number(pet.stars) || 1;
+  if (!pet.stars && pet.level) stars = Math.min(9, legacyLevel);
+  stars = Math.max(1, Math.min(9, stars));
+  for (let s = 4; s >= 1; s--) {
+    if (count >= petStarThresholds[s]) { stars = Math.max(stars, s + 1); break; }
+  }
+  const index = Number(pet.index) || 0;
+  const baseOwned = pet.ownedBonus ?? ((index + 1) * 0.5);
+  const baseDeployed = pet.deployedBonus ?? ((index + 1) * 0.75);
+  return {
+    ...pet,
+    index,
+    count,
+    stars,
+    ownedBonus: baseOwned,
+    ownedEffect: pet.ownedEffect || `${petData[index]?.[4] || "ATK"} +${baseOwned.toFixed(1)}%`,
+    deployedBonus: baseDeployed,
+    deployedEffect: pet.deployedEffect || `${petData[index]?.[4] || "ATK"} +${baseDeployed.toFixed(1)}%`,
+  };
+}
+function petStarsFromCount(count) {
+  if (count >= 9) return 9;
+  if (count >= 7) return 7;
+  if (count >= 5) return 5;
+  if (count >= 3) return 3;
+  return 1;
+}
+function petStarDisplay(stars) {
+  return `${"★".repeat(Math.min(9, stars))}`;
+}
+function petBonusValue(pet, deployed = false) {
+  const stars = pet ? pet.stars || 1 : 1;
+  const base = deployed ? (pet.deployedBonus || 0) : (pet.ownedBonus || 0);
+  return base * (1 + (stars - 1) * 0.35);
+}
+function petBonus(key) {
+  const owned = state.ownedPets.reduce((sum, pet) => {
+    const effectKey = pet.ownedEffect?.startsWith("HP") ? "hp" : pet.ownedEffect?.startsWith("ATK") ? "atk" : "atk";
+    return sum + (effectKey === key ? petBonusValue(pet, false) : 0);
+  }, 0);
+  const deployed = state.activePet !== null
+    ? state.ownedPets.find(p => p.index === state.activePet)
+    : null;
+  if (!deployed) return owned;
+  const effectKey = deployed.deployedEffect?.startsWith("HP") ? "hp" : "atk";
+  return owned + (effectKey === key ? petBonusValue(deployed, true) : 0);
+}
+function normalizeOwnedPets() {
+  if (!Array.isArray(state.ownedPets)) state.ownedPets = [];
+  state.ownedPets = state.ownedPets.map(normalizePet);
+}
 function petsHTML() {
-  return `<div class="item-top" style="margin-bottom:8px"><span class="item-name">Active Spirit Pet</span><button class="btn" onclick="autoEquipPet()">AUTO-EQUIP</button></div>${petData.map((p, i) => {const owned = state.ownedPets.find(x => x.index === i);return `<div class="item"><div class="item-top"><span class="item-name">${p[1]} ${p[0]}</span><span class="tag">${p[3]} · Lv.${owned ? owned.level : 0}</span></div><div class="item-desc">Ability: ${p[2]} · +${(i + 1) * 3}% ATK and battle animation.</div><div class="item-meta"><span>${owned ? `${owned.count} owned · ${owned.stars}★` : "Not owned"}</span><span>${state.activePet === i ? "ACTIVE" : "Equipped in arena"}</span></div><div class="item-actions"><button class="btn" onclick="equipPet(${i})" ${owned ? "" : "disabled"}>${state.activePet === i ? "ACTIVE" : "EQUIP"}</button><button class="btn secondary" onclick="upgradePet(${i})" ${owned && state.petTokens > 0 ? "" : "disabled"}>UPGRADE · 1 TOKEN</button></div></div>`}).join("")}<div class="card"><div class="card-title">Pet Resources</div><div class="item-meta"><span>Pet Tokens: ${fmt(state.petTokens)}</span><span>Owned Pets: ${state.ownedPets.length}</span></div></div>`;
+  normalizeOwnedPets();
+  return `<div class="item-top pet-heading"><span class="item-name">Active Spirit Pet</span><button class="btn" onclick="autoEquipPet()">AUTO-EQUIP</button></div><div class="pet-grid">${petData.map((p, i) => {
+    const owned = state.ownedPets.find(x => x.index === i);
+    const stars = owned ? owned.stars : 0;
+    const rarityClass = p[3].toLowerCase();
+    const active = state.activePet === i;
+    const ownedBonus = owned ? petBonusValue(owned, false) : 0;
+    const deployedBonus = owned ? petBonusValue(owned, true) : 0;
+    const effectKey = p[4];
+    return `<article class="pet-card pet-${rarityClass} ${active ? "deployed" : ""} ${owned ? "" : "locked"}">
+      <div class="pet-card-head"><span class="pet-rarity">${p[3]}</span><span class="pet-deploy-state">${active ? "DEPLOYED" : owned ? "AVAILABLE" : "LOCKED"}</span></div>
+      <div class="pet-portrait" aria-label="${p[0]}"><span>${p[1]}</span></div>
+      <div class="pet-name">${p[0]}</div>
+      <div class="pet-stars">${owned ? petStarDisplay(stars) : "☆"}</div>
+      <div class="pet-ability">${p[2]}</div>
+      <div class="pet-count">${owned ? `${owned.count} owned` : "Not owned"}</div>
+      <div class="pet-effects">
+        <div><span>Owned Effect</span><b>${owned ? `${effectKey} +${ownedBonus.toFixed(1)}%` : "—"}</b></div>
+        <div><span>Deployed Effect</span><b>${owned ? `${effectKey} +${deployedBonus.toFixed(1)}%` : "—"}</b></div>
+      </div>
+      <div class="item-actions"><button class="btn" onclick="equipPet(${i})" ${owned ? "" : "disabled"}>${active ? "DEPLOYED" : "DEPLOY"}</button>${active ? `<button class="btn secondary" onclick="equipPet(-1)">REMOVE</button>` : ""}</div>
+    </article>`;
+  }).join("")}</div><div class="card"><div class="card-title">Pet Resources</div><div class="item-meta"><span>Pet Tickets: ${fmt(state.petTickets)}</span><span>Owned Pets: ${state.ownedPets.length}</span></div></div>`;
 }
 function gainSummonExp() {
   state.summonExp++;
@@ -858,7 +1218,6 @@ function summonHTML() {
   const progress=`<div class="mastery"><div class="mastery-head"><span>Summon EXP</span><span>${state.summonExp}/${expNeed}</span></div><div class="tierbar"><i style="width:${Math.min(100,state.summonExp/expNeed*100)}%"></i></div></div><div class="item-meta"><span>Fine ${(30+bonus).toFixed(1)}%</span><span>Rare ${(12+bonus*1.5).toFixed(1)}%</span><span>Epic ${(3+bonus*.8).toFixed(1)}%</span><span>Celestial ${(0.5+bonus*.3).toFixed(1)}%</span></div>`;
   return `<div class="card"><div class="card-title">Equipment Gacha <span class="tag">LEVEL ${state.summonLevel}</span></div><div class="item-desc">Summons Weapon, Head, Body, Cape, Aura, and Ring equipment.</div>${progress}<div class="item-actions"><button class="btn" onclick="summonEquipment(1)">${summonCostLabel(state.equipmentTickets, 1)}</button><button class="btn" onclick="summonEquipment(10)">${summonCostLabel(state.equipmentTickets, 10)}</button></div><div class="muted">Equipment Tickets: ${fmt(state.equipmentTickets)} · Gold: ${fmt(state.gold)}</div></div><div class="card"><div class="card-title">Pet Gacha <span class="tag">LEVEL ${state.summonLevel}</span></div><div class="item-desc">Summons Spirit Pets; duplicates increase Stars and merge progress.</div>${progress}<div class="item-actions"><button class="btn" onclick="summonPets(1)">${summonCostLabel(state.petTickets, 1)}</button><button class="btn" onclick="summonPets(10)">${summonCostLabel(state.petTickets, 10)}</button></div><div class="muted">Pet Tickets: ${fmt(state.petTickets)} · Gold: ${fmt(state.gold)}</div></div>`;
 }
-function openChest() { }
 function selectRarity(r) {
   state.selectedRarity = r;
   const candidates = state.ownedGear
@@ -901,51 +1260,127 @@ function autoEquip() {
   render();
   toast("Best relics equipped");
 }
+function equipOwnedGear(id) {
+  const g = state.ownedGear.find(item => String(item.id) === String(id));
+  if (!g) return;
+  state.ownedGear.forEach(item => { if (item.slot === g.slot) item.equipped = false; });
+  g.equipped = true;
+  state.gear[g.slot] = g;
+  render();
+  toast(`${g.name} equipped`);
+}
+function unequipGear(slot) {
+  const g = state.gear[slot];
+  if (g) g.equipped = false;
+  state.gear[slot] = null;
+  render();
+  toast(`${slot} relic removed`);
+}
 function refineGear(slot) {
   const g = state.gear[slot];
   if (!g) return;
   if (state.refineShards < 1) return toast("Need Refine Shards");
   state.refineShards--;
-  g.bonus += 2;
+  g.refineLevel = (g.refineLevel || 0) + 1;
+  g.ownedBonus = g.ownedBonus ?? g.bonus ?? 0;
+  g.equippedBonus = (g.equippedBonus ?? g.bonus ?? g.ownedBonus) + Math.max(1, Math.round((g.stars || 1) * (2 + rarityRank(g.rarity) * 0.5)));
+  g.bonus = g.ownedBonus + g.equippedBonus;
   addGuidedProgress("refine");
   render();
-  toast(`${g.name} refined to +${g.bonus}`);
+  toast(`${g.name} equipped effect refined to +${g.equippedBonus}%`);
 }
 function realmHTML() {
-  const qiReq = Math.floor(350 * Math.pow(2.15, state.realm * 3 + state.tier));
-  const bossOk = state.zone > state.realm + 1 || state.stage >= 10;
+  const realm14 = isRealm14();
+  const atRealmPeak = !realm14 && state.tier === 2;
+  const qiReq = realmStageRequirement();
+  const zoneOk = zoneRequirementMet();
   const currentMultiplier = realmMultiplier();
-  const nextMultiplier =
-    state.realm < realms.length - 1
-      ? Math.pow(2, state.realm + 1)
-      : null;
-  return `<div class="card realm-current"><div class="realm-emblem">☯</div><div style="flex:1"><div class="item-name">${realms[state.realm]} · ${["Early", "Mid", "Peak"][state.tier]}</div><div class="item-desc">${realmDesc[state.realm]}</div><div class="mastery"><div class="mastery-head"><span>Breakthrough readiness</span><span>${bossOk ? "Boss mark earned" : "Defeat a Zone Boss"}</span></div><div class="tierbar"><i style="width:${Math.min(100, (state.qi / qiReq) * 100)}%"></i></div></div></div></div><div class="card"><div class="card-title">Realm Multipliers</div><div class="item-meta" style="margin:8px 0"><span>ATK <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>HP <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>Qi Gain <b class="gold">×${currentMultiplier.toFixed(2)}</b></span></div><div class="item-desc">${nextMultiplier === null ? "Maximum realm multiplier reached." : `Next realm: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain`}</div></div><div class="card"><div class="card-title">Breakthrough Requirements</div><div class="item-meta" style="margin:8px 0"><span>Target Spirit Qi: <b class="gold">${fmt(qiReq)}</b></span><span>Zone Boss milestone: <b class="${bossOk ? "green" : "red"}">${bossOk ? "Complete" : "Incomplete"}</b></span></div><button class="btn" onclick="breakthrough()" ${state.qi < qiReq || !bossOk ? "disabled" : ""}>BREAK THROUGH · ${fmt(qiReq)} QI</button><div class="muted" style="margin-top:6px">Breakthrough permanently raises your run stats and Qi aura.</div></div><div class="card"><div class="card-title">Cultivation Ladder <span class="muted">13 Realms · 3 tiers each</span></div><div class="ladder">${realms.map((r, i) => `<div class="realm-row ${i === state.realm ? "current" : ""}"><span class="num">${String(i + 1).padStart(2, "0")}</span><span style="flex:1"><b>${r}</b><br><span class="muted">${realmDesc[i]}</span></span><span class="tag">×${Math.pow(2, i).toFixed(2)}</span></div>`).join("")}</div></div>`;
+  const nextMultiplier = realm14
+    ? Math.pow(2, state.realm) * (1 + (state.realm14Increments + 1) * 0.26)
+    : state.tier < 2
+      ? Math.pow(2, state.realm) * (1 + (state.tier + 1) * 0.25)
+      : Math.pow(2, state.realm + 1);
+  const ready = state.qi >= qiReq && (!atRealmPeak || zoneOk);
+  const actionLabel = realm14
+    ? `ADVANCE DEMIGOD · ${formatRealmRequirement(qiReq)} QI`
+    : atRealmPeak
+      ? `ADVANCE REALM · ${formatRealmRequirement(qiReq)} QI`
+      : `ADVANCE TO ${["Mid", "Peak"][state.tier]} · ${formatRealmRequirement(qiReq)} QI`;
+  const stageLabel = realmStageName();
+  const realmDescription = realm14
+    ? "The stage-free realm beyond Transcendent, strengthened by steady +1 advances."
+    : realmDesc[Math.min(state.realm, realms.length - 1)];
+  const multiplierDescription = realm14
+    ? `Each Demigod +1 increases the multiplier by 26%. Next multiplier: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain.`
+    : `Realm stage bonus: ${["Early ×1.00", "Mid ×1.25", "Peak ×1.50"][state.tier]}. Next multiplier: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain.`;
+  const advancementTitle = realm14 ? "Demigod Advancement" : atRealmPeak ? "Next Realm Requirements" : "Stage Advancement";
+  const advancementNote = realm14
+    ? "Demigod has no Early, Mid, or Peak stages. Each breakthrough advances its +1 progression."
+    : atRealmPeak
+      ? `Clear Zone ${requiredClearedZone()} and spend Spirit Qi to enter the next Realm.`
+      : `Every stage costs Qi; Peak also requires clearing Zone ${requiredClearedZone()}.`;
+  const meridianNames = ["Governor", "Conception", "Thrusting", "Belt", "Yang Heel", "Yin Heel", "Yang Link", "Yin Link"];
+  const meridianEffects = ["Boss damage +10%", "Attack and skill cooldown speed +10%", "Critical damage +12%", "Spirit Qi gain +15%", "Pet skill power +12%", "Sovereign Combo damage +15%", "Maximum HP +12%", "Attack power +12%"];
+  const meridianHTML = `<div class="card"><div class="card-title">8-Meridian Chart</div><div class="item-desc">Open meridians in order. Unlocks and Karma Spark boosts persist across Reincarnation Cycles. Each Spark boost is optional and doubles that Meridian's passive.</div>${meridianNames.map((name, i) => {
+    const previousOpen = i === 0 || state.meridians[i - 1] === 1;
+    const open = state.meridians[i] === 1;
+    const sparked = state.meridianSparks[i] === 1;
+    const cost = meridianOpenCost(i);
+    const sparkCost = meridianSparkCost(i);
+    const affordable = state.qi >= cost && previousOpen;
+    return `<div class="item meridian-item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${name} <span class="tag">${open ? sparked ? "SPARKED" : "OPEN" : i + 1}</span></span><div class="meridian-actions"><button class="btn" onclick="openMeridian(${i})" ${open || !affordable ? "disabled" : ""}>${open ? "OPENED" : !previousOpen ? "LOCKED" : `OPEN · ${fmt(cost)} QI`}</button>${open ? `<button class="btn" onclick="sparkMeridian(${i})" ${sparked || state.karma < sparkCost ? "disabled" : ""}>${sparked ? "BOOSTED" : `BOOST · ${fmt(sparkCost)} ✦`}</button>` : ""}</div></div><div class="item-desc">${meridianEffects[i]}${sparked ? " · Spark-boosted" : ""}</div></div>`;
+  }).join("")}</div>`;
+  const ladderRows = realms.map((name, i) => ({
+    name,
+    description: realmDesc[i],
+    index: i,
+    multiplier: Math.pow(2, i) * (i === state.realm && !realm14 ? 1 + state.tier * 0.25 : 1),
+  }));
+  ladderRows.push({
+    name: `Demigod${realm14 && state.realm14Increments > 0 ? ` +${state.realm14Increments}` : ""}`,
+    description: "A stage-free progression beyond the Transcendent realm.",
+    index: realms.length,
+    multiplier: realm14 ? currentMultiplier : Math.pow(2, realms.length),
+  });
+  return `<div class="card realm-current"><div class="realm-emblem">☯</div><div style="flex:1"><div class="item-name">${playerRealmName()}${stageLabel ? ` · ${stageLabel}` : ""}</div><div class="item-desc">${realmDescription}</div><div class="mastery"><div class="mastery-head"><span>Realm advancement</span><span>${atRealmPeak ? zoneOk ? `Zone ${requiredClearedZone()} cleared` : `Clear Zone ${requiredClearedZone()} to advance` : `${realm14 ? "Demigod +1" : "Stage"} advancement · ${formatRealmRequirement(qiReq)} Spirit Qi required`}</span></div><div class="tierbar"><i style="width:${Math.min(100, (state.qi / qiReq) * 100)}%"></i></div></div></div></div><div class="card"><div class="card-title">Cultivation Multipliers</div><div class="item-meta" style="margin:8px 0"><span>ATK <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>HP <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>Qi Gain <b class="gold">×${currentMultiplier.toFixed(2)}</b></span></div><div class="item-desc">${multiplierDescription}</div></div><div class="card"><div class="card-title">${advancementTitle}</div><div class="item-meta" style="margin:8px 0"><span>Qi (current / required): <b class="gold">${fmt(state.qi)} / ${formatRealmRequirement(qiReq)}</b></span>${atRealmPeak ? `<span>Clear Zone ${requiredClearedZone()}: <b class="${zoneOk ? "green" : "red"}">${zoneOk ? "Complete" : "Required"}</b></span>` : `<span>${advancementNote}</span>`}</div><button class="btn" onclick="breakthrough()" ${ready ? "" : "disabled"}>${actionLabel}</button><div class="muted" style="margin-top:6px">${advancementNote}</div></div><div class="card"><div class="card-title">Cultivation Ladder <span class="muted">Realm 1–13 · Early / Mid / Peak, then stage-free Demigod</span></div><div class="ladder">${ladderRows.map((row) => `<div class="realm-row ${row.index === state.realm ? "current" : ""}"><span class="num">${String(row.index + 1).padStart(2, "0")}</span><span style="flex:1"><b>${row.name}</b><br><span class="muted">${row.description}</span></span><span class="tag">×${row.multiplier.toFixed(2)}</span></div>`).join("")}</div></div>${meridianHTML}`;
 }
 function breakthrough() {
-  const req = Math.floor(350 * Math.pow(2.15, state.realm * 3 + state.tier));
-  if (state.qi < req || !(state.zone > state.realm + 1 || state.stage >= 10))
-    return toast("Breakthrough requirements not met");
+  const realm14 = isRealm14();
+  const atRealmPeak = !realm14 && state.tier === 2;
+  if (realm14 && state.realm14Increments >= MAX_REALM14_INCREMENTS)
+    return toast("Demigod advancement limit reached");
+  const req = realmStageRequirement();
+  if (state.qi < req)
+    return toast(`Advancement requires ${formatRealmRequirement(req)} Spirit Qi`);
+  if (atRealmPeak && !zoneRequirementMet())
+    return toast(`Clear Zone ${requiredClearedZone()} before advancing to the next Realm`);
+
   state.qi -= req;
-  if (state.tier < 2) state.tier++;
-  else if (state.realm < 12) {
-    state.tier = 0;
+  if (realm14) {
+    state.realm14Increments++;
+  } else if (atRealmPeak) {
     state.realm++;
-  } else return toast("Transcendent peak reached");
+    state.tier = 0;
+    if (isRealm14()) state.realm14Increments = 0;
+  } else {
+    state.tier++;
+  }
   state.heroHp = maxHp();
   $("aura").style.background =
     `radial-gradient(ellipse,${["#d8b568", "#7db7dd", "#86d8b4", "#d483b7", "#b8a5ef"][state.realm % 5]}55,transparent 68%)`;
   render();
-  toast(
-    `Breakthrough! ${realms[state.realm]} ${["Early", "Mid", "Peak"][state.tier]}`,
-  );
+  toast(`Breakthrough! ${playerRealmName()}${realmStageName() ? ` ${realmStageName()}` : ""}`);
+}
+function karmaEarned() {
+  const clearedStages = state.highestClearedZone * 50 + state.highestClearedStage;
+  const zoneBonuses = state.highestClearedZone * 50;
+  return clearedStages + zoneBonuses;
 }
 function cycleHTML() {
-  const earned = Math.max(
-    1,
-    Math.floor(
-      (state.zone * 10 + state.stage) * 0.3 + state.realm * 3 + state.cycle,
-    ),
-  );
+  updateOfflineLevels();
+  const earned = karmaEarned();
+  const stageKarma = state.highestClearedZone * 50 + state.highestClearedStage;
+  const zoneKarma = state.highestClearedZone * 50;
   const names = [
     "Pure Qi Vein",
     "Iron Marrow",
@@ -962,10 +1397,11 @@ function cycleHTML() {
     "Health",
     "Drop and chest rates",
   ];
-  return `<div class="card"><div class="item-top"><span class="item-name">Past-Life Resonance</span><span class="tag">CYCLE ${state.cycle}</span></div><div class="item-desc">Every cycle deepens your return. Permanent Spirit Qi multiplier stacks across all lives.</div><div class="item-meta"><span>Resonance ×${(1 + state.cycle * 0.1).toFixed(2)}</span><span>Karma Sparks ${fmt(state.karma)} ✦</span></div><button class="btn" style="margin-top:10px" onclick="reincarnate()">⟳ REINCARNATE · EARN ${fmt(earned)} KARMA</button><div class="muted" style="margin-top:6px">Resets Stage, Silver, Spirit Qi, Training, and Realm. Arts, Methods, Gear, and perks remain.</div></div><div class="card"><div class="card-title">Permanent Past-Life Perks</div>${names.map((n, i) => `<div class="item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${n} <span class="muted">Lv.${state.perks[i]}</span></span><button class="btn" onclick="buyPerk(${i})" ${state.karma < perkCost(i) ? "disabled" : ""}>${perkCost(i)} ✦</button></div><div class="item-desc">${desc[i]} · +${(state.perks[i] + 1) * 5}% per level</div></div>`).join("")}</div><div class="card"><div class="card-title">Cycle Record</div><div class="item-meta" style="margin-top:7px"><span>Highest Zone ${state.zone}</span><span>Highest Realm ${realms[state.realm]}</span><span>Cycles ${state.cycle}</span></div></div>`;
+  return `<div class="card"><div class="item-top"><span class="item-name">Past-Life Resonance</span><span class="tag">CYCLE ${state.cycle}</span></div><div class="item-desc">Gain a permanent +10% Spirit Qi multiplier for each zone cleared when you reincarnate.</div><div class="item-meta"><span>Resonance ×${resonanceMultiplier().toFixed(2)}</span><span>Karma Points ${fmt(state.karma)} ✦</span></div><div class="muted" style="margin-top:6px">Next reincarnation: +${(state.highestClearedZone * 10).toFixed(0)}% resonance from ${state.highestClearedZone} cleared zone${state.highestClearedZone === 1 ? "" : "s"}.</div><button class="btn" style="margin-top:10px" onclick="reincarnate()">⟳ REINCARNATE · EARN ${fmt(earned)} KARMA</button><button class="btn secondary" style="margin-top:10px" onclick="safeResetGame()">SAFE RESET GAME</button><div class="muted" style="margin-top:6px">Karma: ${fmt(stageKarma)} for cleared stages + ${fmt(zoneKarma)} Zone-clear bonus (50 per Zone).</div><div class="muted" style="margin-top:6px">Resets Stage, Silver, Spirit Qi, Training, and Realm. Arts, Methods, Gear, and perks remain.</div></div><div class="card"><div class="card-title">Offline Progress</div><div class="item-desc">Earn 10 Karma, accumulated Silver, and accumulated Spirit Qi per 2-hour level. Maximum 12 levels (24 hours).</div><div class="mastery"><div class="mastery-head"><span>Offline levels</span><span>${state.offlineLevels}/12 · ${state.offlineLevels * 10} Karma ready</span></div><div class="tierbar"><i style="width:${Math.min(100, state.offlineLevels / 12 * 100)}%"></i></div></div><button class="btn" style="margin-top:9px" onclick="claimOfflineKarma()" ${state.offlineLevels ? "" : "disabled"}>CLAIM KARMA · ${state.offlineLevels * 10} ✦</button></div><div class="card"><div class="card-title">Permanent Past-Life Perks</div>${names.map((n, i) => `<div class="item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${n} <span class="muted">Lv.${state.perks[i]}</span></span><button class="btn" onclick="buyPerk(${i})" ${state.karma < perkCost(i) ? "disabled" : ""}>${perkCost(i)} ✦</button></div><div class="item-desc">${desc[i]} · +${(state.perks[i] + 1) * 5}% per level</div></div>`).join("")}</div><div class="card"><div class="card-title">Cycle Record</div><div class="item-meta" style="margin-top:7px"><span>Highest Zone ${state.highestClearedZone}</span><span>Highest Realm ${realms[state.realm]}</span><span>Cycles ${state.cycle}</span></div></div>`;
 }
 function perkCost(i) {
-  return 3 + state.perks[i] * 4;
+  const level = Math.max(0, Number(state.perks[i]) || 0);
+  return Math.floor(8 * Math.pow(1.65, level));
 }
 function buyPerk(i) {
   const c = perkCost(i);
@@ -976,19 +1412,9 @@ function buyPerk(i) {
   toast("Past-life insight gained");
 }
 function reincarnate() {
-  if (
-    state.zone === 1 &&
-    state.stage === 1 &&
-    state.realm === 0 &&
-    state.kills < 20
-  )
-    return toast("Reach a higher stage before reincarnating");
-  const earned = Math.max(
-    1,
-    Math.floor(
-      (state.zone * 10 + state.stage) * 0.3 + state.realm * 3 + state.cycle,
-    ),
-  );
+  if (state.highestClearedZone < 5)
+    return toast("Clear Zone 5 before reincarnating");
+  const earned = karmaEarned();
   if (
     !confirm(
       `Begin a new cycle? You will earn ${earned} Karma Sparks. Run progress will reset.`,
@@ -996,11 +1422,15 @@ function reincarnate() {
   )
     return;
   state.karma += earned;
+  state.resonanceZones += state.highestClearedZone;
   state.cycle++;
   state.zone = 1;
+  state.highestClearedZone = 0;
+  state.highestClearedStage = 0;
   state.stage = 1;
   state.realm = 0;
   state.tier = 0;
+  state.realm14Increments = 0;
   state.qi = 0;
   state.silver = 100;
   state.training = [0, 0, 0, 0, 0];
@@ -1019,16 +1449,41 @@ function spireGuardian(floor) {
     "Celestial Dragon",
   ][Math.floor((floor - 1) / 5) % 5];
 }
+function spireRealmMultiplier(floor) {
+  const realm = Math.max(0, Math.floor((Number(floor) || 1) / 5));
+  return Math.pow(2, realm);
+}
+function dungeonEnemyHealth(tier) {
+  return Math.floor((1800 + tier * 450) * Math.pow(1.16, tier - 1));
+}
+function dungeonReward(index, tier) {
+  if (index === 0) return [`${fmt(Math.floor(2000 * Math.pow(2, tier - 1)))} Silver`];
+  if (index === 1) return [`${fmt(Math.floor(150 * Math.pow(1.35, tier - 1)))} Gold`];
+  if (index === 2) return [`${3 + tier} Pet Tickets`];
+  return [`${2 + Math.floor(tier / 3)} Equipment Tickets`, `${5 + tier} Refine Shards`];
+}
 function openTrials() {
+  ensureDaily();
   const floor = state.trialFloor;
   const m = $("modal");
   const refine = 2 + Math.floor(floor / 3) + (floor % 5 === 0 ? 5 : 0);
   const art = 1 + Math.floor(floor / 4) + (floor % 5 === 0 ? 3 : 0);
-  const dungeons = [["Silver Vault","Large Silver burst","2K–40K Silver","Vault Keeper","silver"],["Gold Mine","Gold for summons","150–1,500 Gold","Mine Sovereign","gold"],["Spirit Beast Den","Pet Tokens and fragments","Pet Tokens + fragments","Spirit Behemoth","pets"],["Forged Armory Trial","Summon Tickets and Refine Shards","Tickets + Refine Shards","Forge Guardian","armory"]];
-  m.innerHTML = `<button class="modal-close" onclick="closeModal()">×</button><h2>Trials</h2><p class="muted">Timed boss battles and resource rewards.</p><div class="card"><div class="card-title">Endless Spire <span class="tag">FLOOR ${floor}</span></div><div class="item-desc">${spireGuardian(floor)} · ${fmt(Math.floor((260 + floor * 55) * Math.pow(1.13, floor - 1)))} HP</div><div class="item-meta"><span>Reward: ${refine} Refine · ${art} Art Shards</span><span>30 seconds</span></div><button class="btn" style="margin-top:9px" onclick="startTrial()">ENTER SPIRE FLOOR ${floor}</button></div>${dungeons.map((d,i)=>`<div class="card"><div class="card-title">${d[0]} <span class="tag">TIER ${state.dungeonTier[i]}</span></div><div class="item-desc">${d[1]} · 30-second ${d[3]} boss</div><div class="item-meta"><span>Reward preview: ${d[2]}</span></div><div class="item-actions"><button class="btn secondary" onclick="changeDungeonTier(${i},-1)">−</button><button class="btn" onclick="startDungeon(${i})">ENTER TIER ${state.dungeonTier[i]}</button><button class="btn secondary" onclick="changeDungeonTier(${i},1)">+</button></div></div>`).join("")}`;
+  const dungeons = [
+    ["Silver Vault", "A vault guardian protects a scaling Silver cache.", "Vault Keeper"],
+    ["Gold Mine", "Defeat the mine sovereign for Gold used in summons.", "Mine Sovereign"],
+    ["Spirit Beast Den", "Hunt spirit beasts for Pet Tickets.", "Spirit Behemoth"],
+    ["Forged Armory Trial", "Earn Equipment Tickets and Refine Shards.", "Forge Guardian"],
+  ];
+  const dungeonCards = dungeons.map((d, i) => {
+    const tier = state.dungeonTier[i];
+    const used = state.daily.dungeonRuns[i] || 0;
+    const remaining = Math.max(0, 3 - used);
+    const rewards = dungeonReward(i, tier).join(" · ");
+    return `<div class="card dungeon-card"><div class="card-title">${d[0]} <span class="tag">TIER ${tier}</span></div><div class="item-desc">${d[1]}</div><div class="item-meta"><span>${d[2]} · ${fmt(dungeonEnemyHealth(tier))} HP</span><span>30 sec</span></div><div class="mastery"><div class="mastery-head"><span>Daily entries</span><span>${remaining}/3 remaining</span></div><div class="tierbar"><i style="width:${(remaining / 3) * 100}%"></i></div></div><div class="item-meta"><span>Win reward</span><b class="gold">${rewards}</b></div><div class="item-actions"><button class="btn" onclick="startDungeon(${i})" ${remaining === 0 ? "disabled" : ""}>${remaining ? `ENTER TIER ${tier} · ${remaining} LEFT` : "DAILY ENTRIES USED"}</button></div></div>`;
+  }).join("");
+  m.innerHTML = `<button class="modal-close" onclick="closeModal()">×</button><h2>Trials & Dungeons</h2><p class="muted">Timed boss battles. Each dungeon grants 3 entries per day; unused entries reset at local midnight. Defeat a dungeon boss to unlock its next tier; a loss leaves you on the same tier. Dungeons grow stronger each tier.</p><div class="card"><div class="card-title">Endless Spire <span class="tag">FLOOR ${floor}</span></div><div class="item-desc">${spireGuardian(floor)} · ${fmt(Math.floor((260 + floor * 55) * Math.pow(1.13, floor - 1)))} HP</div><div class="item-meta"><span>Reward: ${refine} Refine · ${art} Art Shards</span><span>30 seconds</span></div><button class="btn" style="margin-top:9px" onclick="startTrial()">ENTER SPIRE FLOOR ${floor}</button></div>${dungeonCards}`;
   $("modalBack").classList.add("open");
 }
-function changeDungeonTier(i, delta) { state.dungeonTier[i] = Math.max(1, Math.min(20, state.dungeonTier[i] + delta)); openTrials(); }
 function closeModal() {
   if (state.trial) {
     if (state.trial.dungeon !== undefined) finishDungeon(false);
@@ -1047,10 +1502,20 @@ function startTrial(duel = false) {
   $("bossClock").classList.remove("hidden");
   $("enemyName").textContent = duel ? "Trial Warden" : spireGuardian(floor);
   $("enemy").classList.add("enemy-boss");
-  state.enemyMax = duel
-    ? Math.floor(250 + floor * 80)
-    : Math.floor((260 + floor * 55) * Math.pow(1.13, floor - 1));
+  state.enemyMax = Math.floor(
+    (duel
+      ? 250 + floor * 80
+      : (260 + floor * 55) * Math.pow(1.13, floor - 1)) *
+      spireRealmMultiplier(floor) *
+      enemyRebirthMultiplier(),
+  );
   state.enemyHp = state.enemyMax;
+  state.qiShield = 0;
+  state.qiShieldMax = 0;
+  state.qiShieldBroken = false;
+  state.qiShieldStun = 0;
+  state.qiShieldRegenTime = 0;
+  setupQiShield();
   render();
   toast(
     duel
@@ -1078,7 +1543,7 @@ function finishTrial(win) {
       state.gold += goldReward;
       state.trialFloor = Math.max(state.trialFloor, floor + 1);
       addDailyProgress(2);
-      addAchievementProgress("floors");
+      addAchievementProgress("tower", floor);
       toast(
         `Spire victory · +${refine} Refine Shards · +${art} Art Shards · +${goldReward} Gold`,
       );
@@ -1091,7 +1556,13 @@ function finishTrial(win) {
 function startDungeon(index) {
   const names = ["Vault Keeper", "Mine Sovereign", "Spirit Behemoth", "Forge Guardian"];
   const labels = ["SILVER VAULT", "GOLD MINE", "SPIRIT BEAST DEN", "FORGED ARMORY"];
+  ensureDaily();
+  if (!Number.isInteger(index) || index < 0 || index >= names.length) return;
+  if (state.trial) return toast("Finish your current trial first");
+  if ((state.daily.dungeonRuns[index] || 0) >= 3) return toast("All 3 daily entries for this dungeon are used");
   const tier = state.dungeonTier[index];
+  state.daily.dungeonRuns[index] = (state.daily.dungeonRuns[index] || 0) + 1;
+  persistDaily();
   state.trial = { dungeon: index, tier, floor: tier, duel: false, time: 30 };
   state.enemySerial++;
   $("modalBack").classList.remove("open");
@@ -1099,10 +1570,18 @@ function startDungeon(index) {
   $("bossClock").classList.remove("hidden");
   $("enemyName").textContent = names[index];
   $("enemy").classList.add("enemy-boss");
-  state.enemyMax = Math.floor((700 + tier * 180) * Math.pow(1.12, tier - 1));
+  state.enemyMax = Math.floor(
+    dungeonEnemyHealth(tier) * realmMultiplier(),
+  );
   state.enemyHp = state.enemyMax;
+  state.qiShield = 0;
+  state.qiShieldMax = 0;
+  state.qiShieldBroken = false;
+  state.qiShieldStun = 0;
+  state.qiShieldRegenTime = 0;
+  setupQiShield();
   render();
-  toast(`${names[index]} entered · 30 seconds`);
+  toast(`${names[index]} entered · ${3 - state.daily.dungeonRuns[index]} daily entries left`);
 }
 function finishDungeon(win) {
   const trial = state.trial;
@@ -1113,12 +1592,22 @@ function finishDungeon(win) {
   $("combatState").textContent = "AUTO-BATTLE";
   if (win) {
     const tier = trial.tier;
-    if (trial.dungeon === 0) state.silver += 2000 * Math.pow(2, tier - 1);
-    if (trial.dungeon === 1) state.gold += 150 * Math.pow(1.35, tier - 1);
-    if (trial.dungeon === 2) state.petTokens += 3 + tier;
-    if (trial.dungeon === 3) { state.summonTickets += 2 + Math.floor(tier / 3); state.refineShards += 5 + tier; }
-    toast("Dungeon victory · resources awarded");
-  } else toast("Dungeon ended · normal combat restored");
+    if (trial.dungeon === 0) state.silver += Math.floor(2000 * Math.pow(2, tier - 1));
+    if (trial.dungeon === 1) state.gold += Math.floor(150 * Math.pow(1.35, tier - 1));
+    if (trial.dungeon === 2) state.petTickets += 3 + tier;
+    if (trial.dungeon === 3) {
+      state.equipmentTickets += 2 + Math.floor(tier / 3);
+      state.refineShards += 5 + tier;
+    }
+    state.dungeonTier[trial.dungeon] = Math.max(
+      state.dungeonTier[trial.dungeon],
+      tier + 1,
+    );
+    persistFullSave();
+    toast(
+      `Dungeon victory · ${dungeonReward(trial.dungeon, tier).join(" · ")} · Tier ${state.dungeonTier[trial.dungeon]} unlocked`,
+    );
+  } else toast("Dungeon ended · entry used · tier unchanged · normal combat restored");
   spawnEnemy();
   render();
 }
@@ -1133,6 +1622,113 @@ function hitFloat(text, crit = false, target = "enemy") {
   f.style.top = target === "player" ? "55%" : 44 + Math.random() * 14 + "%";
   $("arena").appendChild(f);
   setTimeout(() => f.remove(), 1000);
+}
+function meridianOpenCost(index) {
+  const costs = [100, 250, 600, 1500, 4000, 10000, 25000, 60000];
+  const realmStep = Math.max(0, Number(state.realm) || 0);
+  const stageStep = Math.max(0, Number(state.tier) || 0);
+  const demigodStep = isRealm14() ? Math.max(0, Number(state.realm14Increments) || 0) : 0;
+  return Math.floor(costs[index] * Math.pow(3.5, realmStep) * Math.pow(2.25, stageStep) * Math.pow(2.25, demigodStep));
+}
+function openMeridian(index) {
+  if (!Number.isInteger(index) || index < 0 || index > 7) return;
+  if (state.meridians[index]) return toast("Meridian already open");
+  if (index > 0 && !state.meridians[index - 1]) return toast("Open the previous Meridian first");
+  const cost = meridianOpenCost(index);
+  if (state.qi < cost) return toast(`Requires ${fmt(cost)} Spirit Qi`);
+  state.qi -= cost;
+  state.meridians[index] = 1;
+  state.meridianSparks[index] = 0;
+  persistFullSave();
+  render();
+  toast("Meridian opened · permanent passive active");
+}
+function meridianSparkCost(index) {
+  const realmStep = Math.max(0, Number(state.realm) || 0);
+  const stageStep = Math.max(0, Number(state.tier) || 0);
+  const cycleStep = Math.max(0, Number(state.cycle) || 0);
+  const demigodStep = isRealm14() ? Math.max(0, Number(state.realm14Increments) || 0) : 0;
+  return Math.max(1, Math.floor((1 + index) * Math.pow(1.5, realmStep) * Math.pow(1.35, stageStep + demigodStep + cycleStep)));
+}
+function sparkMeridian(index) {
+  if (!Number.isInteger(index) || index < 0 || index > 7) return;
+  if (!state.meridians[index]) return toast("Open this Meridian first");
+  if (state.meridianSparks[index]) return toast("This Meridian is already Spark-boosted");
+  const cost = meridianSparkCost(index);
+  if (state.karma < cost) return toast(`Requires ${cost} Karma Sparks`);
+  state.karma -= cost;
+  state.meridianSparks[index] = 1;
+  persistFullSave();
+  render();
+  toast("Karma Spark used · Meridian passive doubled permanently");
+}
+
+function qiShieldEnabled() {
+  return state.stage === 50 || Boolean(state.trial);
+}
+function setupQiShield() {
+  if (!qiShieldEnabled()) {
+    state.qiShield = 0;
+    state.qiShieldMax = 0;
+    state.qiShieldBroken = false;
+    state.qiShieldStun = 0;
+    state.qiShieldRegenTime = 0;
+  } else if (state.qiShieldMax <= 0) {
+    const floor = state.trial?.floor || state.zone;
+    state.qiShieldMax = Math.floor(
+      (35 + floor * 22 + state.zone * 10) *
+        (state.stage === 50 ? 2.2 : 1) *
+        (state.trial?.dungeon !== undefined
+          ? realmMultiplier()
+          : state.trial
+            ? spireRealmMultiplier(floor) * enemyRebirthMultiplier()
+            : enemyRebirthMultiplier()),
+    );
+    state.qiShield = state.qiShieldMax;
+    state.qiShieldBroken = false;
+  }
+  renderQiShield();
+}
+function renderQiShield() {
+  const wrap = $("qiShieldWrap");
+  if (!wrap) return;
+  wrap.classList.toggle("hidden", !qiShieldEnabled());
+  if (qiShieldEnabled()) {
+    $("qiShieldHp").style.width = `${Math.max(0, Math.min(100, state.qiShield / state.qiShieldMax * 100))}%`;
+    $("qiShieldValue").textContent = `${fmt(Math.ceil(state.qiShield))} / ${fmt(state.qiShieldMax)}${state.qiShieldBroken ? " · BROKEN" : ""}`;
+  }
+}
+function breakQiShield() {
+  if (state.qiShieldBroken) return;
+  state.qiShieldBroken = true;
+  state.qiShield = 0;
+  state.qiShieldStun = 2.5;
+  state.qiShieldRegenTime = 8;
+  showCombatMessage("QI SHIELD BROKEN · STUN 2.5s · 1.75× DAMAGE");
+  $("qiShieldWrap")?.classList.add("shield-broken");
+  renderQiShield();
+}
+function applyQiDamage(damage) {
+  let applied = damage;
+  if (qiShieldEnabled() && state.qiShieldMax > 0) {
+    if (state.qiShieldBroken) applied *= 1.75;
+    else {
+      const absorbed = Math.min(state.qiShield, applied);
+      state.qiShield -= absorbed;
+      applied -= absorbed;
+      if (state.qiShield <= 0) breakQiShield();
+    }
+  }
+  state.enemyHp -= applied;
+  renderQiShield();
+  return applied;
+}
+function toggleBattleSpeed() {
+  state.battleSpeed = state.battleSpeed === 2 ? 1 : 2;
+  persistFullSave();
+  const speedButton = $("speedBtn");
+  if (speedButton) speedButton.textContent = `SPEED: ${state.battleSpeed}X`;
+  toast(`Battle speed ${state.battleSpeed}X`);
 }
 function attack() {
   if (!state.battleActive) return;
@@ -1150,6 +1746,7 @@ function attack() {
   if (
     state.equippedArts.includes(0) &&
     state.equippedArts.includes(1) &&
+    state.auto &&
     Math.random() < 0.07
   )
     castUltimate(true);
@@ -1159,10 +1756,38 @@ function attack() {
       totalAtk() *
       (0.65 + Math.random() * 0.55) *
       (crit ? critStats().damage / 100 : 1);
-  state.enemyHp -= dmg;
+  applyQiDamage(dmg);
   state.charge = Math.min(100, state.charge + 3.4);
   hitFloat((crit ? "CRIT! " : "") + fmt(dmg), crit);
   if (state.enemyHp <= 0) enemyDefeated();
+}
+function castPetSkill() {
+  const pet = state.ownedPets.find((owned) => owned.index === state.activePet);
+  if (!state.battleActive || !pet || state.petSkillCooldown > 0) return;
+  const target = state.enemySerial;
+  const skill = petSkillStats[pet.index] || petSkillStats[0];
+  const starBonus = 1 + ((pet.stars || 1) - 1) * 0.12;
+  const crit = Math.random() < critStats().chance / 100;
+  const damage = totalAtk() * skill.multiplier * starBonus *
+    meridianBonus(4, 0.12) *
+    (crit ? critStats().damage / 100 : 1);
+  applyQiDamage(damage);
+  state.petSkillCooldown = skill.cooldown;
+
+  const companion = $("petCompanion");
+  companion.classList.remove("skill-cast");
+  void companion.offsetWidth;
+  companion.classList.add("skill-cast");
+  setTimeout(() => companion.classList.remove("skill-cast"), 500);
+
+  const healing = Math.min(maxHp() - state.heroHp, maxHp() * skill.heal);
+  if (healing > 0) {
+    state.heroHp += healing;
+    hitFloat("+" + fmt(healing), false, "player");
+  }
+  hitFloat(`${petData[pet.index][2]} · ${fmt(damage)}`, crit);
+  showCombatMessage(`${petData[pet.index][0]} used ${petData[pet.index][2]}!`);
+  if (state.enemySerial === target && state.enemyHp <= 0) enemyDefeated();
 }
 function castArt(i) {
   if (
@@ -1189,7 +1814,7 @@ function castArt(i) {
       (1 + state.perks[2] * 0.05) *
       comboBonus *
       (crit ? critStats().damage / 100 : 1);
-  state.enemyHp -= damage;
+  applyQiDamage(damage);
   state.charge = Math.min(
     100,
     state.charge +
@@ -1234,13 +1859,7 @@ function enemyDefeated() {
       (1 + gearBonus("silver") / 100) *
       (1 + state.perks[5] * 0.05),
   );
-  state.qi += Math.floor(
-    (12 + state.zone * 5 + state.stage * 2) *
-      realmMultiplier() *
-      (1 + state.cycle * 0.1) *
-      (1 + state.perks[0] * 0.05) *
-      (1 + ({ 0: 0.05, 4: 0.2 }[state.method] || 0)),
-  );
+  // Qi is gained passively through Qi Flow and quest rewards, not enemy defeats.
   state.artShards += Math.random() < 0.07 * (1 + state.perks[5] * 0.05) ? 1 : 0;
   state.mastery.forEach((v, i) => {
     if (state.unlockedArts.includes(i))
@@ -1251,26 +1870,41 @@ function enemyDefeated() {
     state.methodMastery[state.method] + (1 + state.perks[1] * 0.05),
   );
   if (boss) {
+    state.heroHp = maxHp();
     state.gold += 100 + state.zone * 20;
     addGuidedProgress("bosses");
     addGuidedProgress("zones");
-    addAchievementProgress("bosses");
+    addAchievementProgress("zones");
+    const clearedZone = state.zone;
+    state.highestClearedZone = Math.max(state.highestClearedZone, clearedZone);
     state.zone++;
+    state.highestClearedStage = 0;
     state.stage = 1;
     state.realmBoss = true;
     state.refineShards += 3;
     $("bossClock").classList.add("hidden");
     $("combatState").textContent = "AUTO-BATTLE";
     toast(`Zone ${state.zone - 1} boss defeated! +3 Refine Shards`);
-  } else if (state.stage < 50) state.stage++;
+  } else if (state.stage < 50) {
+    state.highestClearedStage = Math.max(state.highestClearedStage, state.stage);
+    state.stage++;
+    state.heroHp = maxHp();
+  }
   if (state.stage === 49) $("fightBoss").style.display = "inline-block";
   spawnEnemy();
   updateHud();
 }
-function castUltimate(combo = false) {
+function castUltimate(combo = false, notify = false) {
   if (!state.battleActive) return;
+  if (combo && state.sovereignComboCooldown > 0) {
+    if (notify) toast(`Sovereign Combo ready in ${state.sovereignComboCooldown.toFixed(1)}s`);
+    return;
+  }
   if (!combo && state.charge < 100) return toast("Ultimate is still charging");
-  if (!combo) state.charge = 0;
+  if (combo) {
+    state.sovereignComboCooldown = SOVEREIGN_COMBO_COOLDOWN;
+    persistFullSave();
+  } else state.charge = 0;
   const b = $("banner"),
     slash = $("slash");
   b.textContent = combo ? "SOVEREIGN COMBO" : "ABYSSAL ULTIMATE";
@@ -1282,15 +1916,26 @@ function castUltimate(combo = false) {
   slash.classList.add("play");
   $("arena").classList.add("burst");
   setTimeout(() => $("arena").classList.remove("burst"), 450);
-  state.enemyHp -= totalAtk() * (combo ? 5 : 8);
-  hitFloat("ULTIMATE " + fmt(totalAtk() * (combo ? 5 : 8)), true);
+  const ultimateDamage = totalAtk() * (combo ? 5 : 8) * (combo ? meridianBonus(5, 0.15) : 1) * meridianBonus(0, 0.1);
+  applyQiDamage(ultimateDamage);
+  hitFloat((combo ? "SOVEREIGN COMBO " : "ULTIMATE ") + fmt(ultimateDamage), true);
   if (state.enemyHp <= 0) enemyDefeated();
   updateHud();
 }
 function toggleAuto() {
   state.auto = !state.auto;
+  state.comboMode = state.auto ? "auto" : "off";
+  persistFullSave();
   updateHud();
-  toast(`Auto-cast ${state.auto ? "enabled" : "disabled"}`);
+  toast(`Auto-cast and combo automation ${state.auto ? "enabled" : "disabled"}`);
+}
+function triggerUltimateOrCombo() {
+  if (!state.battleActive) return toast("Battle is paused");
+  if (state.equippedArts.includes(0) && state.equippedArts.includes(1)) {
+    castUltimate(true, true);
+    return;
+  }
+  castUltimate();
 }
 function toggleBattle() {
   state.battleActive = !state.battleActive;
@@ -1316,11 +1961,22 @@ function spawnEnemy() {
       : ["Ashen Wolf", "Stonefang", "Mist Stalker", "Ember Hound"][
           (state.stage + state.zone - 2) % 4
         ];
+  const enemyRealm = Math.floor((state.zone - 1) / 10);
+  const enemyRealmMultiplier = Math.pow(2, enemyRealm);
   state.enemyMax = Math.floor(
     (45 + state.zone * 25 + state.stage * 18) *
-      (state.stage === 50 ? 2.25 : 1),
+      state.zone *
+      enemyRealmMultiplier *
+      (state.stage === 50 ? 2.25 : 1) *
+      enemyRebirthMultiplier(),
   );
   state.enemyHp = state.enemyMax;
+  state.qiShield = 0;
+  state.qiShieldMax = 0;
+  state.qiShieldBroken = false;
+  state.qiShieldStun = 0;
+  state.qiShieldRegenTime = 0;
+  setupQiShield();
   $("enemyName").textContent = state.enemyName;
   $("enemy").classList.toggle("enemy-boss", state.stage === 50);
   $("bossClock").classList.toggle("hidden", state.stage !== 50);
@@ -1344,19 +2000,35 @@ spawnEnemy();
 render();
 let attackElapsed = 0;
 let enemyAttackElapsed = 0;
+let heavyDamageArmed = false;
 function enemyDamage() {
   if (!state.battleActive) return;
+  if (state.qiShieldStun > 0) return;
   const boss = state.stage === 50;
-  const enemyBase = 12 + state.zone * 7 + state.stage * 4 + state.realm * 5;
+  const enemyBase =
+    19 * (1 + 0.005 * state.stage) * Math.pow(1.26, state.zone);
+  const enemyRealm = Math.floor((state.zone - 1) / 10);
+  const enemyRealmMultiplier = Math.pow(2, enemyRealm);
+  const governorBossMultiplier = meridianBonus(0, 0.1);
   const bossBase = boss ? 1.85 : 1;
   const trialFloor = state.trial ? state.trial.floor : 0;
-  const trialBase = state.trial ? 18 + trialFloor * 6 : 1;
-  const raw = state.trial
+  const trialBase = state.trial
+    ? state.trial.dungeon !== undefined
+      ? (28 + trialFloor * 9) * Math.pow(1.08, trialFloor - 1)
+      : 18 + trialFloor * 6
+    : 1;
+  const raw = (state.trial
     ? trialBase
-    : enemyBase * bossBase * (0.85 + Math.random() * 0.35);
+    : enemyBase * enemyRealmMultiplier * bossBase * governorBossMultiplier * (0.85 + Math.random() * 0.35)) *
+    (state.trial?.dungeon !== undefined
+      ? realmMultiplier()
+      : state.trial
+        ? spireRealmMultiplier(trialFloor) * enemyRebirthMultiplier()
+        : enemyRebirthMultiplier());
+  const heavy = boss && (state.bossAttackCue || 3.2) < 0.35;
   const mitigated = Math.max(
     1,
-    raw *
+    raw * (heavy ? 1.8 : 1) *
       (1 -
         Math.min(0.55, state.perks[4] * 0.05 + (gearBonus("hp") / 100) * 0.25)),
   );
@@ -1376,8 +2048,20 @@ function enemyDamage() {
   }
 }
 setInterval(() => {
-  const dt = 0.1,
+  const dt = 0.1 * (state.battleSpeed || 1),
     target = state.enemySerial;
+  if (state.qiShieldStun > 0) state.qiShieldStun = Math.max(0, state.qiShieldStun - dt);
+  if (state.qiShieldBroken) {
+    state.qiShieldRegenTime = Math.max(0, state.qiShieldRegenTime - dt);
+    if (state.qiShieldRegenTime <= 0) {
+      state.qiShieldBroken = false;
+      state.qiShield = state.qiShieldMax;
+      state.qiShieldStun = 0;
+      $("qiShieldWrap")?.classList.remove("shield-broken");
+      showCombatMessage("QI SHIELD RESTORED");
+    }
+  }
+  renderQiShield();
   if (!state.battleActive) {
     state.qi += qiGainPerSecond() * dt;
     updateHud();
@@ -1406,6 +2090,12 @@ setInterval(() => {
     }
   }
   state.artCooldowns = state.artCooldowns.map((cd) => Math.max(0, cd - dt));
+  state.sovereignComboCooldown = Math.max(0, state.sovereignComboCooldown - dt);
+  const deployedPet = state.activePet !== null && state.ownedPets.some((pet) => pet.index === state.activePet);
+  if (deployedPet) {
+    state.petSkillCooldown = Math.max(0, state.petSkillCooldown - dt);
+    if (state.petSkillCooldown <= 0) castPetSkill();
+  } else state.petSkillCooldown = 0;
   state.qi += qiGainPerSecond() * dt;
   if (state.auto && state.charge >= 100 && Math.random() < 0.14) castUltimate();
   if (state.enemySerial === target) {
@@ -1414,6 +2104,18 @@ setInterval(() => {
       if (state.artCooldowns[i] <= 0) castArt(i);
     }
   }
+  const boss = state.stage === 50;
+  if (boss) {
+    state.bossAttackCue = (state.bossAttackCue || 3.2) - dt;
+    if (state.bossAttackCue <= 1.15 && state.bossAttackCue > 0.85) {
+      if (!$("arena").classList.contains("heavy-telegraph")) $("arena").classList.add("heavy-telegraph");
+      showCombatMessage("HEAVY ATTACK!");
+    }
+    if (state.bossAttackCue <= 0) {
+      $("arena").classList.remove("heavy-telegraph");
+      state.bossAttackCue = 3.2;
+    }
+  } else $("arena").classList.remove("heavy-telegraph");
   if (state.enemySerial !== target) attackElapsed = 0;
   else {
     attackElapsed += dt * 1000;
@@ -1429,7 +2131,8 @@ setInterval(() => {
     }
   }
   enemyAttackElapsed += dt * 1000;
-  const enemyInterval = state.trial ? 1200 : state.stage === 50 ? 900 : 1500;
+  const zoneEnemyInterval = Math.max(700, 1500 - Math.max(0, state.zone - 1) * 12);
+  const enemyInterval = state.trial ? 1200 : state.stage === 50 ? 900 : zoneEnemyInterval;
   if (enemyAttackElapsed >= enemyInterval) {
     enemyAttackElapsed -= enemyInterval;
     enemyDamage();
@@ -1453,6 +2156,7 @@ function summon(count) {
 
   state.summonTickets -= ticketCost;
   state.gold -= goldCost;
+  addAchievementProgress("summons", count);
   const rarities = ["Common", "Fine", "Rare", "Exalted", "Epic", "Mythic", "Divine", "Celestial"];
   const results = [];
   for (let n = 0; n < count; n++) {
@@ -1470,25 +2174,71 @@ function summon(count) {
     const rarity = rarities[idx];
     if (Math.random() < 0.38) {
       const petIndex = Math.min(petData.length - 1, idx + (Math.random() < 0.25 ? 1 : 0));
-      let pet = state.ownedPets.find(p => p.index === petIndex);
-      if (!pet) { pet = { index: petIndex, count: 0, stars: 1, level: 1 }; state.ownedPets.push(pet); }
-      pet.count++; pet.stars = Math.min(4, 1 + Math.floor(pet.count / 3));
-      addGuidedProgress("pets");
+      addOwnedPet(petIndex);
       results.push(petData[petIndex][0]);
     } else {
       const slots = ["Weapon", "Head", "Body", "Cape", "Aura", "Ring"];
       const slot = slots[Math.floor(Math.random() * slots.length)];
-      const g = { id: Date.now() + n, slot, rarity, name: `${rarity} ${slot} Relic`, bonus: Math.round((idx + 1) * 2.5), bonusType: slot === "Weapon" ? "atk" : slot === "Ring" ? "silver" : "hp", equipped: false };
-      state.ownedGear.push(g); state.gearOwned[rarity] = (state.gearOwned[rarity] || 0) + 1;
+      const ownedBonus = Math.round((idx + 1) * 2.5);
+      const g = { id: Date.now() + n, slot, rarity, name: `${rarity} ${slot} Relic`, stars: 1, ownedBonus, equippedBonus: Math.max(1, ownedBonus), bonus: ownedBonus, bonusType: slot === "Weapon" ? "atk" : slot === "Ring" ? "silver" : "hp", refineLevel: 0, equipped: false };
+      addOwnedEquipment(g);
       addGuidedProgress("equipment");
       results.push(g.name);
     }
   }
   render(); toast(count === 1 ? `Summoned ${results[0]}` : `Summon ×${count} complete · ${results.length} items`);
 }
-function equipPet(index) { const pet = state.ownedPets.find(p => p.index === index); if (!pet) return toast("Spirit Pet not owned"); state.activePet = index; render(); toast(`${petData[index][0]} is now fighting beside you`); }
-function upgradePet(index) { const pet = state.ownedPets.find(p => p.index === index); if (!pet || state.petTokens < 1) return; state.petTokens--; pet.level++; addGuidedProgress("petUpgrades"); render(); toast(`${petData[index][0]} upgraded to Lv.${pet.level}`); }
-function autoEquipPet() { if (!state.ownedPets.length) return toast("No Spirit Pets owned"); const pet = state.ownedPets.sort((a, b) => b.index - a.index || b.stars - a.stars)[0]; state.activePet = pet.index; render(); toast(`${petData[pet.index][0]} auto-equipped`); }
+function equipPet(index) {
+  if (index === -1) {
+    state.activePet = null;
+    state.petSkillCooldown = 0;
+    persistPets(); render(); toast("Spirit Pet removed"); return;
+  }
+  const pet = state.ownedPets.find(p => p.index === index);
+  if (!pet) return toast("Spirit Pet not owned");
+  state.activePet = index;
+  state.petSkillCooldown = 0;
+  persistPets(); render(); toast(`${petData[index][0]} is now fighting beside you`);
+}
+function upgradePet(index) { return equipPet(index); }
+function autoEquipPet() { if (!state.ownedPets.length) return toast("No Spirit Pets owned"); const pet = state.ownedPets.sort((a, b) => b.index - a.index || b.stars - a.stars)[0]; state.activePet = pet.index; state.petSkillCooldown = 0; render(); toast(`${petData[pet.index][0]} auto-equipped`); }
+function addOwnedPet(index) {
+  normalizeOwnedPets();
+  let pet = state.ownedPets.find(p => p.index === index);
+  if (!pet) {
+    pet = normalizePet({ index, count: 0, stars: 1, ownedBonus: (index + 1) * 0.5, deployedBonus: (index + 1) * 0.75 });
+    state.ownedPets.push(pet);
+  }
+  pet.count++;
+  pet.stars = petStarsFromCount(pet.count);
+  const effectKey = petData[index]?.[4] || "ATK";
+  pet.ownedEffect = `${effectKey} +${petBonusValue(pet, false).toFixed(1)}%`;
+  pet.deployedEffect = `${effectKey} +${petBonusValue(pet, true).toFixed(1)}%`;
+  addGuidedProgress("pets");
+  persistPets();
+  return pet;
+}
+function addOwnedEquipment(gear) {
+  const duplicate = state.ownedGear.find(g =>
+    g.slot === gear.slot && g.rarity === gear.rarity && g.name === gear.name
+  );
+  if (duplicate) {
+    duplicate.stars = Math.min(4, (duplicate.stars || 1) + 1);
+    const baseOwned = duplicate.ownedBonus ?? duplicate.bonus ?? gear.ownedBonus ?? 0;
+    duplicate.ownedBonus = baseOwned + (gear.ownedBonus || 0);
+    duplicate.equippedBonus = duplicate.equippedBonus ?? duplicate.bonus ?? duplicate.ownedBonus;
+    duplicate.bonus = duplicate.ownedBonus + duplicate.equippedBonus;
+    state.gearOwned[gear.rarity] = (state.gearOwned[gear.rarity] || 0) + 1;
+    return false;
+  }
+  gear.ownedBonus = gear.ownedBonus ?? gear.bonus ?? 0;
+  gear.equippedBonus = gear.equippedBonus ?? gear.bonus ?? gear.ownedBonus;
+  gear.bonus = gear.ownedBonus + gear.equippedBonus;
+  gear.refineLevel = gear.refineLevel || 0;
+  state.ownedGear.push(gear);
+  state.gearOwned[gear.rarity] = (state.gearOwned[gear.rarity] || 0) + 1;
+  return true;
+}
 function summonEquipment(count) {
   if (count === 10 && state.equipmentTickets < 10 && state.gold < 1000)
     return toast("Need 10 Equipment Tickets or 1,000 Gold");
@@ -1499,6 +2249,7 @@ function summonEquipment(count) {
 
   state.equipmentTickets -= ticketCost;
   state.gold -= goldCost;
+  addAchievementProgress("summons", count);
   addGuidedProgress("equipment", count);
   const rarities = ["Common", "Fine", "Rare", "Exalted", "Epic", "Mythic", "Divine", "Celestial"];
   const slots = ["Weapon", "Head", "Body", "Cape", "Aura", "Ring"];
@@ -1518,17 +2269,21 @@ function summonEquipment(count) {
       roll >= 34 - levelBonus ? 1 : 0;
     const rarity = rarities[idx];
     const slot = slots[Math.floor(Math.random() * slots.length)];
+    const ownedBonus = Math.round((idx + 1) * 2.5);
     const gear = {
       id: Date.now() + n,
       slot,
       rarity,
       name: `${rarity} ${slot} Relic`,
-      bonus: Math.round((idx + 1) * 2.5),
+      stars: 1,
+      ownedBonus,
+      equippedBonus: Math.max(1, ownedBonus),
+      bonus: ownedBonus,
       bonusType: slot === "Weapon" ? "atk" : slot === "Ring" ? "silver" : "hp",
+      refineLevel: 0,
       equipped: false,
     };
-    state.ownedGear.push(gear);
-    state.gearOwned[rarity] = (state.gearOwned[rarity] || 0) + 1;
+    addOwnedEquipment(gear);
     results.push(gear.name);
   }
 
@@ -1545,18 +2300,13 @@ function summonPets(count) {
 
   state.petTickets -= ticketCost;
   state.gold -= goldCost;
+  addAchievementProgress("summons", count);
   addGuidedProgress("pets", count);
   const results = [];
   for (let n = 0; n < count; n++) {
     gainSummonExp();
     const petIndex = Math.floor(Math.random() * petData.length);
-    let pet = state.ownedPets.find((owned) => owned.index === petIndex);
-    if (!pet) {
-      pet = { index: petIndex, count: 0, stars: 1, level: 1 };
-      state.ownedPets.push(pet);
-    }
-    pet.count++;
-    pet.stars = Math.min(4, 1 + Math.floor(pet.count / 3));
+    addOwnedPet(petIndex);
     results.push(petData[petIndex][0]);
   }
 

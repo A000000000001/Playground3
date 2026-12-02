@@ -435,6 +435,41 @@ button {
     transition: width .2s
 }
 
+.qi-shield {
+    margin-top: 5px;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 5px;
+    color: #9cecff;
+    text-shadow: 0 0 7px #65d9ff99;
+    font-size: 8px;
+}
+.qi-shield.hidden { display: none; }
+.qi-shield-bar {
+    height: 5px;
+    border: 1px solid #70bdd0;
+    background: #17242b;
+    border-radius: 4px;
+    overflow: hidden;
+}
+.qi-shield-bar i {
+    display: block;
+    height: 100%;
+    width: 100%;
+    background: linear-gradient(90deg, #65a9cc, #baf4ff);
+    box-shadow: 0 0 8px #91efff;
+    transition: width .18s;
+}
+.qi-shield b { min-width: 54px; font-size: 7px; text-align: right; }
+.qi-shield.shield-broken {
+    color: #ff9c93;
+    text-shadow: 0 0 8px #d6534c;
+    animation: shieldBreakPulse .5s ease-in-out 2;
+}
+.qi-shield.shield-broken .qi-shield-bar i { background: #9f4b46; box-shadow: none; }
+@keyframes shieldBreakPulse { 50% { opacity: .45; transform: scale(.96); } }
+
 .hero-label {
     position: absolute;
     left: 10%;
@@ -932,10 +967,33 @@ button {
     width: 32%;
     background: linear-gradient(90deg, #9c7942, #ebd292)
 }
+.progress-list { display: grid; gap: 8px }
+.progress-card { position: relative; border: 1px solid #49443a; border-radius: 9px; background: linear-gradient(145deg, #27262a, #191a1d); padding: 10px; overflow: hidden }
+.progress-card.is-equipped { border-color: #b9a15f; box-shadow: inset 0 0 18px #d8c17412 }
+.progress-card.is-locked { filter: saturate(.72) }
+.progress-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px }
+.progress-rank { display: block; margin-bottom: 2px; color: #9fa8a0; font-size: 8px; letter-spacing: .08em; text-transform: uppercase }
+.progress-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 8px }
+.progress-metrics div { border: 1px solid #3d3e40; background: #1c1d20; border-radius: 6px; padding: 6px 3px; text-align: center }
+.progress-metrics span { display: block; color: #918f87; font-size: 8px }
+.progress-metrics b { display: block; color: #dfc891; font-size: 10px; margin-top: 3px }
+.progress-traits { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 7px }
+.progress-traits span { flex: 1 1 130px; color: #bbb3a1; background: #202125; border: 1px solid #3a3b3d; border-radius: 5px; padding: 5px 6px; font-size: 8px }
+.method-card { display: grid; grid-template-columns: 54px 1fr; gap: 9px }
+.method-sigil { min-height: 112px; display: grid; place-items: center; border: 1px solid #555245; border-radius: 8px; background: radial-gradient(circle, #71613a55, #17181b 68%) }
+.method-sigil span { font-family: Georgia, serif; font-size: 31px; color: #dec98a }
+.progress-card-body { min-width: 0 }
+.method-passive { display: grid; gap: 3px; margin-top: 8px; border-left: 2px solid #a88d52; background: #1d1e21; border-radius: 4px; padding: 7px }
+.method-passive span { color: #948f82; font-size: 8px; text-transform: uppercase }
+.method-passive b { color: #8dd1c9; font-size: 10px }
+.method-1 .method-sigil { background: radial-gradient(circle, #5b91bb55, #17181b 68%) }
+.method-2 .method-sigil { background: radial-gradient(circle, #72a17e55, #17181b 68%) }
+.method-3 .method-sigil { background: radial-gradient(circle, #a85d7055, #17181b 68%) }
+.method-4 .method-sigil { background: radial-gradient(circle, #c0a45b55, #17181b 68%) }
 
 .gear-grid {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(3, 1fr);
     gap: 7px
 }
 
@@ -984,6 +1042,71 @@ button {
     border-color: var(--gold);
     background: #332d21
 }
+
+.gear-owned-effects {
+    border: 1px solid #69a9a6;
+    background: #10212b;
+    border-radius: 10px;
+    padding: 10px;
+    margin-bottom: 8px;
+    box-shadow: inset 0 0 18px #56b9b31a
+}
+.gear-owned-title {
+    color: #eee3bd;
+    font-family: Georgia, serif;
+    font-size: 16px;
+    display: flex;
+    justify-content: space-between
+}
+.gear-owned-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    margin-top: 8px
+}
+.gear-owned-stats div {
+    background: #1b292d;
+    border: 1px solid #315b58;
+    border-radius: 7px;
+    padding: 7px;
+    text-align: center;
+    color: #a7a79e
+}
+.gear-owned-stats b {
+    float: right;
+    color: #63cbd1
+}
+.equipped-heading { align-items: center }
+.owned-gear-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 8px
+}
+.owned-gear-card {
+    min-width: 0;
+    min-height: 104px;
+    border: 1px solid #5b4a79;
+    border-left: 3px solid var(--gear-color, #7566a2);
+    border-radius: 8px;
+    background: #201c32;
+    padding: 7px 5px;
+    text-align: center
+}
+.owned-gear-card.equipped { border-color: #c6a960; box-shadow: inset 0 0 12px #d3bd6a22 }
+.owned-gear-stars { color: #f0bd68; font-size: 11px; min-height: 16px }
+.owned-gear-name { font-family: Georgia, serif; font-size: 10px; line-height: 1.15; min-height: 24px }
+.owned-gear-bonus { color: #63cbd1; font-size: 9px; margin: 4px 0 }
+.owned-gear-action {
+    width: 100%;
+    min-height: 26px;
+    border-radius: 5px;
+    background: #765a35;
+    color: #fff0c7;
+    font-size: 9px
+}
+.owned-gear-action.remove { background: #4b3542 }
+.empty-gear { grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 18px }
 
 .r-common {
     color: #b4b1a9
@@ -1128,9 +1251,65 @@ button {
     pointer-events: none
 }
 
+.quest-tabs { flex-wrap: wrap }
+.quest-tabs button { flex: 1 1 110px }
+.quest-card .item-meta,
+.dungeon-card .item-meta {
+    align-items: flex-start;
+    gap: 8px;
+    flex-wrap: wrap
+}
+.quest-card .item-desc,
+.dungeon-card .item-desc {
+    line-height: 1.35
+}
+.quest-card .progress,
+.dungeon-card .progress { margin: 8px 0 }
+.dungeon-card .item-actions {
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr) 42px;
+    gap: 6px
+}
+.dungeon-card .item-actions .btn {
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.2
+}
+@media(max-width:420px) {
+    .modal { max-height: 82%; padding: 12px }
+    .modal h2 { font-size: 18px }
+    .quest-tabs button { font-size: 9px }
+    .quest-card .item-meta,
+    .dungeon-card .item-meta { font-size: 9px }
+}
+
 .toast.show {
     opacity: 1
 }
+
+.pet-heading { margin-bottom: 8px }
+.pet-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+.pet-card { position: relative; min-width: 0; padding: 9px; border: 1px solid #403d38; border-radius: 9px; background: linear-gradient(155deg, #292a2d, #1b1c20); overflow: hidden }
+.pet-card.deployed { border-color: #d2b56e; box-shadow: 0 0 12px #d4b86b22 }
+.pet-card.locked { filter: saturate(.55); opacity: .72 }
+.pet-card-head { display: flex; justify-content: space-between; gap: 5px; align-items: center }
+.pet-rarity { color: #d7c49a; font-size: 8px; letter-spacing: .08em; text-transform: uppercase }
+.pet-deploy-state { font-size: 7px; color: #aeb7ad; border: 1px solid #55584f; border-radius: 10px; padding: 2px 5px }
+.pet-portrait { height: 72px; margin: 6px 0 4px; display: grid; place-items: center; border: 1px solid #4b483f; border-radius: 7px; background: radial-gradient(circle, #67705a55, #18191c 70%) }
+.pet-portrait span { font-size: 42px; filter: drop-shadow(0 5px 7px #000) }
+.pet-name { font-family: Georgia, serif; font-size: 13px; color: #f0dfb4; text-align: center }
+.pet-stars { min-height: 16px; color: #eac46f; text-align: center; font-size: 10px; letter-spacing: 1px }
+.pet-ability { font-size: 9px; color: #aaa49b; text-align: center }
+.pet-count { margin-top: 3px; font-size: 8px; color: #bdb197; text-align: center }
+.pet-effects { display: grid; gap: 4px; margin-top: 7px }
+.pet-effects div { display: flex; justify-content: space-between; gap: 5px; padding: 5px; border-radius: 4px; background: #17181b; border: 1px solid #34353a }
+.pet-effects span { color: #96938c; font-size: 8px }
+.pet-effects b { color: #7dd1cc; font-size: 9px }
+.pet-card .item-actions .btn { flex: 1 }
+.pet-common { --pet-accent: #aab09e } .pet-fine { --pet-accent: #77b9a3 } .pet-rare { --pet-accent: #77a8d7 }
+.pet-exalted { --pet-accent: #c89bd9 } .pet-epic { --pet-accent: #b58ad7 } .pet-mythic { --pet-accent: #d99b73 }
+.pet-divine { --pet-accent: #75cfc9 } .pet-celestial { --pet-accent: #edcf79 }
+.pet-card { border-top-color: var(--pet-accent) }
 
 .empty {
     padding: 20px;
@@ -1160,6 +1339,30 @@ button {
 .pet-companion small {
     font-size: 7px;
     color: #cfc3a0
+}
+
+.pet-companion .pet-skill-name {
+    margin-top: 3px;
+    color: #f0d17d;
+    font-size: 8px;
+    font-weight: 800;
+    text-shadow: 0 1px 3px #000
+}
+
+.pet-companion .pet-skill-status {
+    padding: 2px 5px;
+    border: 1px solid #d5b75b88;
+    border-radius: 8px;
+    background: #17191dcc;
+    color: #b7e5a0;
+    font-size: 7px;
+    font-weight: 700;
+    text-shadow: none
+}
+
+.pet-companion.skill-cast {
+    filter: drop-shadow(0 0 12px #80e8ff) drop-shadow(0 5px 8px #000);
+    transition: filter .15s ease
 }
 
 .boss-clock {
