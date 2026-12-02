@@ -445,6 +445,10 @@ function effectiveTrainingLevel(i) {
   // Kept as the Silver level API. Gold is applied separately as a true multiplier.
   return state.training[i];
 }
+function silverTrainingEffect(i, level = state.training[i]) {
+  const perLevel = [5, 5, 0.01, 0.5, 1.8][i];
+  return level * perLevel * Math.pow(1.5, Math.floor(level / 25));
+}
 
 function goldTrainingMultiplier(i) {
   const lv = state.goldTraining[i] || 0;
@@ -501,7 +505,7 @@ function zoneRequirementMet(realm = state.realm) {
 function totalAtk() {
   const methodBonus = { 1: 8, 2: 5, 3: 15, 4: 10 }[state.method] || 0;
   return (
-    ((25 + state.realm * 32) + state.training[0] * 5) *
+    ((25 + state.realm * 32) + silverTrainingEffect(0)) *
     realmMultiplier() *
     goldTrainingMultiplier(0) *
     (1 + (gearBonus("atk") + petBonus("atk") + methodBonus) / 100) *
@@ -511,7 +515,7 @@ function totalAtk() {
 }
 function maxHp() {
   return (
-    ((120 + state.realm * 140) + state.training[1] * 5) *
+    ((120 + state.realm * 140) + silverTrainingEffect(1)) *
     realmMultiplier() *
     goldTrainingMultiplier(1) *
     (1 +
@@ -544,7 +548,7 @@ function critStats() {
       (sum, p, i) => sum + (state.equippedArts.includes(i) && p === 2 ? 5 : 0),
       0,
     ),
-    baseChance = state.training[3] * 0.5 + (state.method === 3 ? 8 : 0) + artCrit;
+    baseChance = silverTrainingEffect(3) + (state.method === 3 ? 8 : 0) + artCrit;
   const goldCritChance = state.goldTraining[3] * 2.5;
   const finalChance = baseChance + goldCritChance;
   const overflow = Math.max(0, finalChance - 100);
@@ -556,7 +560,7 @@ function critStats() {
 }
 function attackInterval() {
   const attacksPerSecond =
-    1 + state.training[2] * 0.01 +
+    1 + silverTrainingEffect(2) +
     (state.method === 1 ? 0.04 : 0);
   const meridianSpeed = meridianBonus(1, 0.1);
   return Math.max(50, 1000 / (attacksPerSecond * goldTrainingMultiplier(2) * meridianSpeed));
@@ -569,7 +573,7 @@ function enemyRebirthMultiplier() {
 }
 function qiGainPerSecond() {
   return (
-    (1 + state.training[4] * 1.8) *
+    (1 + silverTrainingEffect(4)) *
     goldTrainingMultiplier(4) *
     realmMultiplier() *
     resonanceMultiplier() *
@@ -582,7 +586,7 @@ function cp() {
   return Math.floor(
     totalAtk() * 4 +
       maxHp() * 0.45 +
-      state.training[2] * 18 +
+      silverTrainingEffect(2) * 1800 +
       critStats().damage * 0.5 +
       state.equippedArts.reduce((s, i) => s + artsData[i][2] * 0.2, 0),
   );
@@ -923,17 +927,17 @@ function trainingHTML() {
   const stats = [["ATK",fmt(totalAtk())],["HP",fmt(maxHp())],["DPS",fmt(totalAtk()*(1000/attackInterval())*.925*(1+(crit.chance/100)*(crit.damage/100-1)))],["CRIT RATE",`${crit.chance.toFixed(1)}%`],["CRIT DMG",`${crit.damage.toFixed(1)}%`],["SPD",`${(1000/attackInterval()).toFixed(2)}x`]];
   const subtabs = `<div class="subtabs"><button class="${state.trainingSub === "SILVER" ? "active" : ""}" onclick="setTrainingSub('SILVER')">SILVER TRAINING</button><button class="${state.trainingSub === "GOLD" ? "active" : ""}" onclick="setTrainingSub('GOLD')">GOLD MULTIPLIER</button></div>`;
   const effectValue = (i, level, gold = false) => {
-    const silverGains = [5, 5, 0.01, 0.5, 1.8];
     if (gold) {
       return i === 4
         ? `×${(1 + level * 0.09).toFixed(2)} Qi/s multiplier`
         : `×${(1 + level * (i === 2 ? 0.05 : i === 3 ? 0.025 : 0.125)).toFixed(2)} ${["ATK", "HP", "Attack Speed", "Crit Rate"][i]} multiplier`;
     }
-    if (i === 0) return `+${fmt(level * silverGains[i])} ATK`;
-    if (i === 1) return `+${fmt(level * silverGains[i])} HP`;
-    if (i === 2) return `+${(level * silverGains[i]).toFixed(2)}x Attack Speed`;
-    if (i === 3) return `+${(level * silverGains[i]).toFixed(1)}% Crit Rate`;
-    return `+${fmt(level * silverGains[i])} Qi/s`;
+    const effect = silverTrainingEffect(i, level);
+    if (i === 0) return `+${fmt(effect)} ATK`;
+    if (i === 1) return `+${fmt(effect)} HP`;
+    if (i === 2) return `+${effect.toFixed(2)}x Attack Speed`;
+    if (i === 3) return `+${effect.toFixed(1)}% Crit Rate`;
+    return `+${fmt(effect)} Qi/s`;
   };
   const silverRows = upgrades
     .map((u, i) => {
