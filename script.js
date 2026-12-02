@@ -400,7 +400,7 @@ try {
     if (legacyRealmPostPeak > 0) {
       state.realm = realms.length;
       state.tier = 0;
-      state.realm14Increments = Math.min(MAX_REALM14_INCREMENTS, Math.max(0, Math.round((Math.pow(2, legacyRealmPostPeak - 1) - 1) / 0.0033)));
+      state.realm14Increments = Math.min(MAX_REALM14_INCREMENTS, Math.max(0, Math.round((Math.pow(2, legacyRealmPostPeak - 1) - 1) / 0.33)));
     } else {
       state.realm14Increments = Math.min(MAX_REALM14_INCREMENTS, Math.max(0, Math.floor(Number(state.realm14Increments) || 0)));
     }
@@ -465,7 +465,7 @@ function realmStageName() {
 }
 function realmMultiplier() {
   if (isRealm14()) {
-    return Math.pow(2, state.realm) * (1 + state.realm14Increments * 0.0033);
+    return Math.pow(2, state.realm) * (1 + state.realm14Increments * 0.33);
   }
   return Math.pow(2, state.realm) * (1 + state.tier * 0.25);
 }
@@ -1275,7 +1275,7 @@ function realmHTML() {
   const zoneOk = zoneRequirementMet();
   const currentMultiplier = realmMultiplier();
   const nextMultiplier = realm14
-    ? Math.pow(2, state.realm) * (1 + (state.realm14Increments + 1) * 0.0033)
+    ? Math.pow(2, state.realm) * (1 + (state.realm14Increments + 1) * 0.33)
     : state.tier < 2
       ? Math.pow(2, state.realm) * (1 + (state.tier + 1) * 0.25)
       : Math.pow(2, state.realm + 1);
@@ -1290,7 +1290,7 @@ function realmHTML() {
     ? "The stage-free realm beyond Transcendent, strengthened by steady +1 advances."
     : realmDesc[Math.min(state.realm, realms.length - 1)];
   const multiplierDescription = realm14
-    ? `Each Demigod +1 increases the multiplier by 0.33%. Next multiplier: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain.`
+    ? `Each Demigod +1 increases the multiplier by 33%. Next multiplier: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain.`
     : `Realm stage bonus: ${["Early ×1.00", "Mid ×1.25", "Peak ×1.50"][state.tier]}. Next multiplier: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain.`;
   const advancementTitle = realm14 ? "Demigod Advancement" : atRealmPeak ? "Next Realm Requirements" : "Stage Advancement";
   const advancementNote = realm14
