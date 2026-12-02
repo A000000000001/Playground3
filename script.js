@@ -230,7 +230,7 @@ const state = {
   dungeonTier: [1, 1, 1, 1],
   trial: null,
   trialFloor: 1,
-  achievements: { foes: 0, arts: 0, bosses: 0, floors: 0, claimed: [] },
+  achievements: { summons: 0, zones: 0, foes: 0, tower: 0, claimed: [] },
   daily: {
     date: dailyDate(),
     progress: [0, 0, 0],
@@ -250,7 +250,7 @@ const state = {
 };
 const guidedQuests = [
   { type: "foes", name: "Foe Hunter", goal: 10, scale: 5, description: (goal) => `Defeat ${goal} enemies` },
-  { type: "bosses", name: "Boss Breaker", goal: 5, scale: 1, description: (goal) => `Defeat ${goal} bosses` },
+  { type: "bosses", name: "Boss Breaker", goal: 1, scale: 1, description: (goal) => `Defeat ${goal} boss` },
   { type: "zones", name: "Zone Clearer", goal: 2, scale: 1, description: (goal) => `Clear ${goal} zones` },
   { type: "pets", name: "Spirit Collector", goal: 10, scale: 5, description: (goal) => `Summon ${goal} pets` },
   { type: "equipment", name: "Relic Seeker", goal: 10, scale: 5, description: (goal) => `Summon ${goal} pieces of equipment` },
@@ -292,11 +292,10 @@ const dailyTasks = [
   ["Celestial Challenge", 1, "Spire floors cleared"],
 ];
 const achievements = [
-  ["First Blood", "foes", 10, "100 Gold"],
-  ["Veteran Slayer", "foes", 50, "300 Gold"],
-  ["Hundred Foes", "foes", 100, "600 Gold"],
-  ["Zone Breaker", "bosses", 1, "250 Gold"],
-  ["Spire Climber", "floors", 5, "500 Gold"],
+  ["Master Summoner", "summons", 1000, 25000, "Complete 1,000 summons"],
+  ["Zone Conqueror", "zones", 10, 5000, "Clear Zone 10"],
+  ["Thousand Foes", "foes", 1000, 10000, "Defeat 1,000 enemies"],
+  ["Spire Legend", "tower", 50, 25000, "Clear Spire Floor 50"],
 ];
 try {
   const savedAchievements = JSON.parse(
@@ -307,7 +306,7 @@ try {
       ...state.achievements,
       ...savedAchievements,
       claimed: Array.isArray(savedAchievements.claimed)
-        ? savedAchievements.claimed
+        ? savedAchievements.claimed.filter((id) => typeof id === "string")
         : [],
     };
   }
@@ -557,19 +556,21 @@ function claimOfflineKarma() {
 }
 window.addEventListener("beforeunload", () => { persistOffline(); persistPets(); });
 function addAchievementProgress(type, amount = 1) {
-  state.achievements[type] = (state.achievements[type] || 0) + amount;
+  state.achievements[type] = type === "tower"
+    ? Math.max(state.achievements[type] || 0, amount)
+    : (state.achievements[type] || 0) + amount;
   persistAchievements();
 }
 function claimAchievement(i) {
   const a = achievements[i];
   if (
     !a ||
-    state.achievements.claimed.includes(i) ||
-    state.achievements[a[1]] < a[2]
+    state.achievements.claimed.includes(a[0]) ||
+    (state.achievements[a[1]] || 0) < a[2]
   )
     return;
-  state.achievements.claimed.push(i);
-  state.gold += [100, 300, 600, 250, 500][i] * 10;
+  state.achievements.claimed.push(a[0]);
+  state.gold += a[3];
   persistAchievements();
   render();
   openDaily();
@@ -688,7 +689,7 @@ function openDaily() {
         done = progress >= task[1],
         claimed = state.daily.claimed[i];
       const rewards = ["1000 Gold · 1 Art Shard", "1500 Gold · 80 Spirit Qi", "1000 Gold · 3 Refine Shards · 2 Art Shards"];
-      return `<div class="card quest-card"><div class="card-title">${task[0]} <span class="tag">${claimed ? "CLAIMED" : done ? "READY" : `${progress}/${task[1]}`}</span></div><div class="item-desc">Goal: ${task[1]} ${task[2]}</div><div class="progress"><i style="width:${Math.min(100, (progress / task[1]) * 100)}%"></i></div><div class="item-meta"><span>Reward: ${rewards[i]}</span><button class="claim" onclick="claimDaily(${i})" ${!done || claimed ? "disabled" : ""}>${claimed ? "CLAIMED" : done ? "CLAIM REWARD" : "IN PROGRESS"}</button></div></div>`;
+      return `<div class="card quest-card"><div class="card-title">Daily · ${task[0]} <span class="tag">${claimed ? "CLAIMED" : done ? "READY" : `${progress}/${task[1]}`}</span></div><div class="item-desc"><b>Goal:</b> ${task[1]} ${task[2]}</div><div class="item-desc"><b>Reward:</b> ${rewards[i]}</div><div class="progress"><i style="width:${Math.min(100, (progress / task[1]) * 100)}%"></i></div><div class="item-actions"><button class="claim" onclick="claimDaily(${i})" ${!done || claimed ? "disabled" : ""}>${claimed ? "CLAIMED" : done ? "CLAIM REWARD" : "IN PROGRESS"}</button></div></div>`;
     })
     .join("");
   const activeQuest = guidedQuestData();
@@ -707,9 +708,9 @@ function openDaily() {
   const achievementHTML = achievements
     .map((a, i) => {
       const progress = Math.min(a[2], state.achievements[a[1]] || 0),
-        claimed = state.achievements.claimed.includes(i);
-      const rewardGold = [100, 300, 600, 250, 500][i] * 10;
-      return `<div class="card quest-card"><div class="card-title">${a[0]} <span class="tag">${claimed ? "CLAIMED" : progress >= a[2] ? "READY" : `${progress}/${a[2]}`}</span></div><div class="item-desc">Goal: ${a[2]} ${a[1]} · Reward: ${rewardGold} Gold</div><div class="progress"><i style="width:${Math.min(100, (progress / a[2]) * 100)}%"></i></div><div class="item-meta"><span>${claimed ? "Reward collected" : progress >= a[2] ? "Milestone ready" : "Milestone reward"}</span><button class="claim" onclick="claimAchievement(${i})" ${progress < a[2] || claimed ? "disabled" : ""}>${claimed ? "CLAIMED" : progress >= a[2] ? "CLAIM REWARD" : "IN PROGRESS"}</button></div></div>`;
+        claimed = state.achievements.claimed.includes(a[0]),
+        ready = progress >= a[2];
+      return `<div class="card quest-card"><div class="card-title">Achievement · ${a[0]} <span class="tag">${claimed ? "CLAIMED" : ready ? "READY" : `${progress}/${a[2]}`}</span></div><div class="item-desc"><b>Goal:</b> ${a[4]}</div><div class="item-desc"><b>Reward:</b> ${a[3]} Gold</div><div class="progress"><i style="width:${Math.min(100, (progress / a[2]) * 100)}%"></i></div><div class="item-actions"><button class="claim" onclick="claimAchievement(${i})" ${!ready || claimed ? "disabled" : ""}>${claimed ? "CLAIMED" : ready ? "CLAIM REWARD" : "IN PROGRESS"}</button></div></div>`;
     })
     .join("");
   modal.innerHTML = `<button class="modal-close" onclick="closeModal()">×</button><h2>Quests</h2><div class="subtabs quest-tabs">${tabs}</div>${state.questTab === "DAILY" ? `<p class="muted">Daily progress resets with your local date.</p>${dailyHTML}` : state.questTab === "GUIDED" ? `<p class="muted">Endless guided objectives. Complete them in order; goals and Gold rewards grow as you progress.</p>${guidedContent}` : `<p class="muted">Permanent milestones unlock larger Gold rewards.</p>${achievementHTML}`}`;
@@ -1343,7 +1344,7 @@ function finishTrial(win) {
       state.gold += goldReward;
       state.trialFloor = Math.max(state.trialFloor, floor + 1);
       addDailyProgress(2);
-      addAchievementProgress("floors");
+      addAchievementProgress("tower", floor);
       toast(
         `Spire victory · +${refine} Refine Shards · +${art} Art Shards · +${goldReward} Gold`,
       );
@@ -1555,7 +1556,7 @@ function enemyDefeated() {
     state.gold += 100 + state.zone * 20;
     addGuidedProgress("bosses");
     addGuidedProgress("zones");
-    addAchievementProgress("bosses");
+    addAchievementProgress("zones");
     state.zone++;
     state.stage = 1;
     state.realmBoss = true;
@@ -1759,6 +1760,7 @@ function summon(count) {
 
   state.summonTickets -= ticketCost;
   state.gold -= goldCost;
+  addAchievementProgress("summons", count);
   const rarities = ["Common", "Fine", "Rare", "Exalted", "Epic", "Mythic", "Divine", "Celestial"];
   const results = [];
   for (let n = 0; n < count; n++) {
@@ -1851,6 +1853,7 @@ function summonEquipment(count) {
 
   state.equipmentTickets -= ticketCost;
   state.gold -= goldCost;
+  addAchievementProgress("summons", count);
   addGuidedProgress("equipment", count);
   const rarities = ["Common", "Fine", "Rare", "Exalted", "Epic", "Mythic", "Divine", "Celestial"];
   const slots = ["Weapon", "Head", "Body", "Cape", "Aura", "Ring"];
@@ -1901,6 +1904,7 @@ function summonPets(count) {
 
   state.petTickets -= ticketCost;
   state.gold -= goldCost;
+  addAchievementProgress("summons", count);
   addGuidedProgress("pets", count);
   const results = [];
   for (let n = 0; n < count; n++) {
