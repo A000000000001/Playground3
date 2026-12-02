@@ -188,7 +188,7 @@ const state = {
   stage: 1,
   realm: 0,
   tier: 0,
-  realmPostPeak: 0,
+  realm14Increments: 0,
   training: [0, 0, 0, 0, 0],
   goldTraining: [0, 0, 0, 0, 0],
   kills: 0,
@@ -389,6 +389,14 @@ try {
       if (key in state) state[key] = savedFull[key];
     });
     state.trainingQty = [1,10].includes(savedFull.trainingQty) ? savedFull.trainingQty : 1;
+    const legacyRealmPostPeak = Math.max(0, Math.floor(Number(savedFull.realmPostPeak) || 0));
+    if (legacyRealmPostPeak > 0) {
+      state.realm = realms.length;
+      state.tier = 0;
+      state.realm14Increments = Math.max(0, Math.round((Math.pow(2, legacyRealmPostPeak - 1) - 1) / 0.0033));
+    } else {
+      state.realm14Increments = Math.max(0, Math.floor(Number(state.realm14Increments) || 0));
+    }
     // Combo automation now follows the Auto control; normalize legacy save data.
     state.comboMode = state.auto ? "auto" : "off";
     state.meridians = Array.isArray(savedFull.meridians) ? Array.from({ length: 8 }, (_, i) => Math.max(0, Math.min(1, Math.floor(Number(savedFull.meridians[i]) || 0)))) : Array(8).fill(0);
@@ -437,17 +445,22 @@ function goldTrainingMultiplier(i) {
   const lv = state.goldTraining[i] || 0;
   return 1 + lv * ({ 0: 0.125, 1: 0.125, 2: 0.05, 3: 0.025, 4: 0.09 }[i] || 0);
 }
+function isRealm14() {
+  return state.realm >= realms.length;
+}
 function playerRealmName() {
-  const base = realms[Math.min(state.realm, realms.length - 1)] || realms[realms.length - 1];
-  return state.realm >= realms.length - 1 && state.realmPostPeak > 0
-    ? `${base} +${state.realmPostPeak}`
-    : base;
+  return isRealm14()
+    ? `Realm 14${state.realm14Increments > 0 ? ` +${state.realm14Increments}` : ""}`
+    : realms[Math.min(state.realm, realms.length - 1)] || realms[realms.length - 1];
+}
+function realmStageName() {
+  return isRealm14() ? "" : ["Early", "Mid", "Peak"][state.tier] || "Early";
 }
 function realmMultiplier() {
-  const effectiveRealm = state.realm >= realms.length
-    ? realms.length - 1 + state.realmPostPeak
-    : state.realm;
-  return Math.pow(2, effectiveRealm) * (1 + state.tier * 0.25);
+  if (isRealm14()) {
+    return Math.pow(2, state.realm) * (1 + state.realm14Increments * 0.0033);
+  }
+  return Math.pow(2, state.realm) * (1 + state.tier * 0.25);
 }
 function meridianBonus(index, amount) {
   if (!state.meridians[index]) return 1;
@@ -457,7 +470,8 @@ function realmBreakthroughRequirement(realm = state.realm) {
   return Math.floor(350 * Math.pow(2.15, realm));
 }
 function realmStageRequirement(realm = state.realm, tier = state.tier) {
-  return Math.floor(realmBreakthroughRequirement(realm) * Math.pow(1.5, tier));
+  const progressionStep = realm >= realms.length ? state.realm14Increments : tier;
+  return Math.floor(realmBreakthroughRequirement(realm) * Math.pow(1.5, progressionStep));
 }
 function requiredClearedZone(realm = state.realm) {
   return realm + 1;
@@ -683,7 +697,7 @@ function updateHud() {
   $("cp").textContent = fmt(cp());
   $("stage").textContent = `ZONE ${state.zone} · STAGE ${state.stage}`;
   $("realmBadge").textContent =
-    `${playerRealmName().toUpperCase()} · ${["EARLY", "MID", "PEAK"][state.tier]}`;
+    [playerRealmName(), realmStageName()].filter(Boolean).join(" · ").toUpperCase();
   $("cycleCount").textContent = state.cycle;
   $("resonance").textContent = "×" + (1 + state.cycle * 0.1).toFixed(2);
   $("karma").textContent = fmt(state.karma);
@@ -1231,17 +1245,35 @@ function refineGear(slot) {
   toast(`${g.name} equipped effect refined to +${g.equippedBonus}%`);
 }
 function realmHTML() {
-  const atRealmPeak = state.tier === 2;
+  const realm14 = isRealm14();
+  const atRealmPeak = !realm14 && state.tier === 2;
   const qiReq = realmStageRequirement();
   const zoneOk = zoneRequirementMet();
   const currentMultiplier = realmMultiplier();
-  const nextMultiplier = !atRealmPeak
-    ? Math.pow(2, state.realm >= realms.length - 1 ? realms.length - 1 + state.realmPostPeak : state.realm) * (1 + (state.tier + 1) * 0.25)
-    : Math.pow(2, (state.realm >= realms.length - 1 ? realms.length - 1 + state.realmPostPeak : state.realm) + 1);
+  const nextMultiplier = realm14
+    ? Math.pow(2, state.realm) * (1 + (state.realm14Increments + 1) * 0.0033)
+    : state.tier < 2
+      ? Math.pow(2, state.realm) * (1 + (state.tier + 1) * 0.25)
+      : Math.pow(2, state.realm + 1);
   const ready = state.qi >= qiReq && (!atRealmPeak || zoneOk);
-  const actionLabel = atRealmPeak
-    ? `ADVANCE REALM · ${fmt(qiReq)} QI`
-    : `ADVANCE TO ${["Mid", "Peak"][state.tier]} · ${fmt(qiReq)} QI`;
+  const actionLabel = realm14
+    ? `ADVANCE REALM 14 · ${fmt(qiReq)} QI`
+    : atRealmPeak
+      ? `ADVANCE REALM · ${fmt(qiReq)} QI`
+      : `ADVANCE TO ${["Mid", "Peak"][state.tier]} · ${fmt(qiReq)} QI`;
+  const stageLabel = realmStageName();
+  const realmDescription = realm14
+    ? "A new path beyond the Transcendent realm, strengthened by steady +1 advances."
+    : realmDesc[Math.min(state.realm, realms.length - 1)];
+  const multiplierDescription = realm14
+    ? `Each Realm 14 +1 increases the multiplier by 0.33%. Next multiplier: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain.`
+    : `Realm stage bonus: ${["Early ×1.00", "Mid ×1.25", "Peak ×1.50"][state.tier]}. Next multiplier: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain.`;
+  const advancementTitle = realm14 ? "Realm 14 Advancement" : atRealmPeak ? "Next Realm Requirements" : "Stage Advancement";
+  const advancementNote = realm14
+    ? "Realm 14 has no Early, Mid, or Peak stages. Each breakthrough advances its +1 progression."
+    : atRealmPeak
+      ? `Clear Zone ${requiredClearedZone()} and spend Spirit Qi to enter the next Realm.`
+      : `Every stage costs Qi; Peak also requires clearing Zone ${requiredClearedZone()}.`;
   const meridianNames = ["Governor", "Conception", "Thrusting", "Belt", "Yang Heel", "Yin Heel", "Yang Link", "Yin Link"];
   const meridianEffects = ["Boss damage +10%", "Attack and skill cooldown speed +10%", "Critical damage +12%", "Spirit Qi gain +15%", "Pet skill power +12%", "Sovereign Combo damage +15%", "Maximum HP +12%", "Attack power +12%"];
   const meridianCosts = [100, 250, 600, 1500, 4000, 10000, 25000, 60000];
@@ -1253,11 +1285,23 @@ function realmHTML() {
     const affordable = state.qi >= cost && previousOpen;
     return `<div class="item meridian-item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${name} <span class="tag">${open ? sparked ? "SPARKED" : "OPEN" : i + 1}</span></span><div class="meridian-actions"><button class="btn" onclick="openMeridian(${i})" ${open || !affordable ? "disabled" : ""}>${open ? "OPENED" : !previousOpen ? "LOCKED" : `OPEN · ${fmt(cost)} QI`}</button>${open ? `<button class="btn" onclick="sparkMeridian(${i})" ${sparked || state.karma < 1 ? "disabled" : ""}>${sparked ? "BOOSTED" : "BOOST · 1 ✦"}</button>` : ""}</div></div><div class="item-desc">${meridianEffects[i]}${sparked ? " · Spark-boosted" : ""}</div></div>`;
   }).join("")}</div>`;
-  return `<div class="card realm-current"><div class="realm-emblem">☯</div><div style="flex:1"><div class="item-name">${playerRealmName()} · ${["Early", "Mid", "Peak"][state.tier]}</div><div class="item-desc">${realmDesc[Math.min(state.realm, realms.length - 1)]}</div><div class="mastery"><div class="mastery-head"><span>Realm advancement</span><span>${atRealmPeak ? zoneOk ? `Zone ${requiredClearedZone()} cleared` : `Clear Zone ${requiredClearedZone()} to advance` : `Stage advancement · ${fmt(qiReq)} Spirit Qi`}</span></div><div class="tierbar"><i style="width:${Math.min(100, (state.qi / qiReq) * 100)}%"></i></div></div></div></div><div class="card"><div class="card-title">Cultivation Multipliers</div><div class="item-meta" style="margin:8px 0"><span>ATK <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>HP <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>Qi Gain <b class="gold">×${currentMultiplier.toFixed(2)}</b></span></div><div class="item-desc">Realm stage bonus: ${["Early ×1.00", "Mid ×1.25", "Peak ×1.50"][state.tier]}. ${nextMultiplier === null ? "Maximum realm multiplier reached." : `Next stage multiplier: ×${nextMultiplier.toFixed(2)} ATK / HP / Qi Gain`}</div></div><div class="card"><div class="card-title">${atRealmPeak ? "Next Realm Requirements" : "Stage Advancement"}</div>${atRealmPeak ? `<div class="item-meta" style="margin:8px 0"><span>Spirit Qi: <b class="gold">${fmt(state.qi)} / ${fmt(qiReq)}</b></span><span>Clear Zone ${requiredClearedZone()}: <b class="${zoneOk ? "green" : "red"}">${zoneOk ? "Complete" : "Required"}</b></span></div>` : `<div class="item-meta" style="margin:8px 0"><span>Spirit Qi: <b class="gold">${fmt(state.qi)} / ${fmt(qiReq)}</b></span><span>Every stage costs Qi; Peak also requires clearing Zone ${requiredClearedZone()}.</span></div>`}<button class="btn" onclick="breakthrough()" ${ready ? "" : "disabled"}>${actionLabel}</button><div class="muted" style="margin-top:6px">${atRealmPeak ? "Realm breakthroughs consume Spirit Qi and permanently strengthen your cultivation." : "Stage advancement increases your ATK, HP, and Qi gain multipliers."}</div></div><div class="card"><div class="card-title">Cultivation Ladder <span class="muted">${realms.length} Realms · Early / Mid / Peak</span></div><div class="ladder">${realms.map((r, i) => `<div class="realm-row ${i === state.realm ? "current" : ""}"><span class="num">${String(i + 1).padStart(2, "0")}</span><span style="flex:1"><b>${r}</b><br><span class="muted">${realmDesc[i]}</span></span><span class="tag">×${(Math.pow(2, i) * (i === state.realm ? 1 + state.tier * 0.25 : 1)).toFixed(2)}</span></div>`).join("")}</div></div>${meridianHTML}`;
+  const ladderRows = realms.map((name, i) => ({
+    name,
+    description: realmDesc[i],
+    index: i,
+    multiplier: Math.pow(2, i) * (i === state.realm && !realm14 ? 1 + state.tier * 0.25 : 1),
+  }));
+  ladderRows.push({
+    name: `Realm 14${realm14 && state.realm14Increments > 0 ? ` +${state.realm14Increments}` : ""}`,
+    description: "A stage-free progression beyond the Transcendent realm.",
+    index: realms.length,
+    multiplier: realm14 ? currentMultiplier : Math.pow(2, realms.length),
+  });
+  return `<div class="card realm-current"><div class="realm-emblem">☯</div><div style="flex:1"><div class="item-name">${playerRealmName()}${stageLabel ? ` · ${stageLabel}` : ""}</div><div class="item-desc">${realmDescription}</div><div class="mastery"><div class="mastery-head"><span>Realm advancement</span><span>${atRealmPeak ? zoneOk ? `Zone ${requiredClearedZone()} cleared` : `Clear Zone ${requiredClearedZone()} to advance` : `${realm14 ? "Realm 14 +1" : "Stage"} advancement · ${fmt(qiReq)} Spirit Qi`}</span></div><div class="tierbar"><i style="width:${Math.min(100, (state.qi / qiReq) * 100)}%"></i></div></div></div></div><div class="card"><div class="card-title">Cultivation Multipliers</div><div class="item-meta" style="margin:8px 0"><span>ATK <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>HP <b class="gold">×${currentMultiplier.toFixed(2)}</b></span><span>Qi Gain <b class="gold">×${currentMultiplier.toFixed(2)}</b></span></div><div class="item-desc">${multiplierDescription}</div></div><div class="card"><div class="card-title">${advancementTitle}</div><div class="item-meta" style="margin:8px 0"><span>Spirit Qi: <b class="gold">${fmt(state.qi)} / ${fmt(qiReq)}</b></span>${atRealmPeak ? `<span>Clear Zone ${requiredClearedZone()}: <b class="${zoneOk ? "green" : "red"}">${zoneOk ? "Complete" : "Required"}</b></span>` : `<span>${advancementNote}</span>`}</div><button class="btn" onclick="breakthrough()" ${ready ? "" : "disabled"}>${actionLabel}</button><div class="muted" style="margin-top:6px">${advancementNote}</div></div><div class="card"><div class="card-title">Cultivation Ladder <span class="muted">Realm 1–13 · Early / Mid / Peak, then stage-free Realm 14</span></div><div class="ladder">${ladderRows.map((row) => `<div class="realm-row ${row.index === state.realm ? "current" : ""}"><span class="num">${String(row.index + 1).padStart(2, "0")}</span><span style="flex:1"><b>${row.name}</b><br><span class="muted">${row.description}</span></span><span class="tag">×${row.multiplier.toFixed(2)}</span></div>`).join("")}</div></div>${meridianHTML}`;
 }
 function breakthrough() {
-  const atRealmPeak = state.tier === 2;
-
+  const realm14 = isRealm14();
+  const atRealmPeak = !realm14 && state.tier === 2;
   const req = realmStageRequirement();
   if (state.qi < req)
     return toast(`Advancement requires ${fmt(req)} Spirit Qi`);
@@ -1265,13 +1309,12 @@ function breakthrough() {
     return toast(`Clear Zone ${requiredClearedZone()} before advancing to the next Realm`);
 
   state.qi -= req;
-  if (atRealmPeak) {
-    if (state.realm >= realms.length - 1) {
-      state.realmPostPeak++;
-    } else {
-      state.realm++;
-    }
+  if (realm14) {
+    state.realm14Increments++;
+  } else if (atRealmPeak) {
+    state.realm++;
     state.tier = 0;
+    if (isRealm14()) state.realm14Increments = 0;
   } else {
     state.tier++;
   }
@@ -1279,9 +1322,7 @@ function breakthrough() {
   $("aura").style.background =
     `radial-gradient(ellipse,${["#d8b568", "#7db7dd", "#86d8b4", "#d483b7", "#b8a5ef"][state.realm % 5]}55,transparent 68%)`;
   render();
-  toast(
-    `Breakthrough! ${playerRealmName()} ${["Early", "Mid", "Peak"][state.tier]}`,
-  );
+  toast(`Breakthrough! ${playerRealmName()}${realmStageName() ? ` ${realmStageName()}` : ""}`);
 }
 function karmaEarned() {
   const clearedStages = state.highestClearedZone * 50 + state.highestClearedStage;
@@ -1340,6 +1381,7 @@ function reincarnate() {
   state.stage = 1;
   state.realm = 0;
   state.tier = 0;
+  state.realm14Increments = 0;
   state.qi = 0;
   state.silver = 100;
   state.training = [0, 0, 0, 0, 0];
@@ -1877,7 +1919,8 @@ function enemyDamage() {
   if (state.qiShieldStun > 0) return;
   const boss = state.stage === 50;
   const enemyBase = (19 + state.stage * 4) * state.zone;
-  const enemyRealmMultiplier = realmMultiplier();
+  const enemyRealm = Math.floor((state.zone - 1) / 10);
+  const enemyRealmMultiplier = Math.pow(2, enemyRealm);
   const lateZoneMultiplier = Math.pow(1.075, Math.max(0, state.zone - 1));
   const governorBossMultiplier = meridianBonus(0, 0.1);
   const bossBase = boss ? 1.85 : 1;
