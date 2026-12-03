@@ -1613,6 +1613,7 @@ function closeModal() {
 function startTrial(duel = false) {
   const floor = state.trialFloor;
   state.trial = { duel, floor, time: 30, hp: 100 };
+  renderNormalEnemyPack();
   state.enemySerial++;
   $("modalBack").classList.remove("open");
   $("combatState").textContent = duel
@@ -1683,6 +1684,7 @@ function startDungeon(index) {
   state.daily.dungeonRuns[index] = (state.daily.dungeonRuns[index] || 0) + 1;
   persistDaily();
   state.trial = { dungeon: index, tier, floor: tier, duel: false, time: 30 };
+  renderNormalEnemyPack();
   state.enemySerial++;
   $("modalBack").classList.remove("open");
   $("combatState").textContent = `${labels[index]} · TIER ${tier}`;
@@ -2103,22 +2105,34 @@ function toggleBattle() {
   updateHud();
   toast(state.battleActive ? "Battle resumed" : "Battle paused");
 }
+function enemyFighterMarkup(name, extraClass = "") {
+  return `<div class="fighter enemy ${extraClass}" data-name="${name}" title="${name}"><div class="aura"></div><div class="body"></div><div class="head"></div><div class="hair"></div><div class="weapon"></div></div>`;
+}
+
 function renderNormalEnemyPack() {
   const pack = $("enemyPack");
   const original = $("enemy");
   if (!pack || !original) return;
   if (state.trial || state.stage === 50) {
     pack.classList.remove("normal-pack");
-    original.classList.remove("normal-fighter");
+    original.className = "fighter enemy";
+    original.style.display = "block";
+    pack.innerHTML = "";
+    pack.appendChild(original);
     return;
   }
   pack.classList.add("normal-pack");
   const enemies = ["Ashen Wolf", "Stonefang", "Mist Stalker", "Ember Hound", "Gale Panther"];
   const start = (state.stage + state.zone - 2) % enemies.length;
-  pack.innerHTML = Array.from({ length: 5 }, (_, index) => {
-    const name = enemies[(start + index) % enemies.length];
-    return `<div class="fighter enemy normal-fighter enemy-type-${index}" data-name="${name}" title="${name}"><div class="aura"></div><div class="body"></div><div class="head"></div><div class="hair"></div><div class="weapon"></div></div>`;
-  }).join("");
+  original.className = "fighter enemy normal-target enemy-type-0";
+  original.setAttribute("data-name", state.enemyName || enemies[start]);
+  original.setAttribute("title", state.enemyName || enemies[start]);
+  pack.innerHTML = "";
+  pack.appendChild(original);
+  pack.insertAdjacentHTML("beforeend", Array.from({ length: 4 }, (_, index) => {
+    const name = enemies[(start + index + 1) % enemies.length];
+    return enemyFighterMarkup(name, `normal-fighter enemy-type-${index + 1}`);
+  }).join(""));
 }
 function spawnEnemy() {
   state.enemySerial++;
