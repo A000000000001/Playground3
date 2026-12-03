@@ -7,18 +7,32 @@
     <meta name="theme-color" content="#101114">
     <link rel="icon" href="data:,">
     <title>Blade of Samsara</title>
-    <link rel="stylesheet" href="style.css?v=15">
-    <script src="script.js?v=15" defer></script>
+    <link rel="stylesheet" href="style.css?v=16">
+    <script src="script.js?v=16" defer></script>
 </head>
 
 <body>
     <div id="app">
         <section class="arena" id="arena">
             <div class="sky"></div>
-            <div class="moon"></div>
+            <div class="stars" id="stars" aria-hidden="true"></div>
+            <div class="celestial-glow"></div>
+            <div class="moon"><i></i><i></i><i></i></div>
+            <div class="cloud cloud-a"></div>
+            <div class="cloud cloud-b"></div>
+            <div class="mountain far"></div>
             <div class="mountain back"></div>
             <div class="mountain"></div>
+            <div class="pagoda" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
+            <div class="haze haze-a"></div>
+            <div class="haze haze-b"></div>
             <div class="ground"></div>
+            <div class="ground-path"></div>
+            <div class="bamboo bamboo-left" aria-hidden="true"></div>
+            <div class="bamboo bamboo-right" aria-hidden="true"></div>
+            <div class="ambient" id="ambient" aria-hidden="true"></div>
+            <div class="vignette"></div>
+            <div class="damage-flash" id="damageFlash"></div>
             <div class="hud">
                 <div class="topline">
                     <div class="brand">BLADE OF SAMSARA<small>THE IMMORTAL PATH</small></div>
@@ -46,21 +60,36 @@
                 </div>
             </div>
             <div class="fighter hero" id="hero">
-                <div class="aura"></div>
-                <div class="cape"></div>
-                <div class="body"></div>
-                <div class="head"></div>
-                <div class="hair"></div>
-                <div class="weapon"></div>
+                <div class="shadow"></div>
+                <div class="figure">
+                    <div class="aura"></div>
+                    <div class="cape"></div>
+                    <div class="scarf"></div>
+                    <div class="legs"></div>
+                    <div class="robe"></div>
+                    <div class="body"></div>
+                    <div class="sash"></div>
+                    <div class="shoulder"></div>
+                    <div class="head"></div>
+                    <div class="hair"></div>
+                    <div class="weapon"></div>
+                </div>
             </div>
             <div class="pet-companion" id="petCompanion"><span id="petIcon">🌿</span><small id="petName"></small><small class="pet-skill-name" id="petSkillName"></small><small class="pet-skill-status" id="petSkillStatus"></small></div>
             <div class="enemy-pack" id="enemyPack">
                 <div class="fighter enemy" id="enemy">
-                    <div class="aura"></div>
-                    <div class="body"></div>
-                    <div class="head"></div>
-                    <div class="hair"></div>
-                    <div class="weapon"></div>
+                    <div class="shadow"></div>
+                    <div class="figure">
+                        <div class="aura"></div>
+                        <div class="legs"></div>
+                        <div class="robe"></div>
+                        <div class="body"></div>
+                        <div class="sash"></div>
+                        <div class="shoulder"></div>
+                        <div class="head"></div>
+                        <div class="hair"></div>
+                        <div class="weapon"></div>
+                    </div>
                 </div>
             </div>
             <div class="banner" id="banner">SOVEREIGN COMBO</div>
@@ -73,6 +102,7 @@
                     <div class="boss-clock hidden" id="bossClock">29.4s</div>
                 </div>
                 <div class="ultimate-wrap">
+                    <button class="auto" id="autoBtn" onclick="toggleAuto()" aria-label="Toggle AUTO casting">AUTO: ON</button>
                     <button class="auto" id="battleBtn" onclick="toggleBattle()">BATTLE: ON</button>
                     <button class="auto" id="speedBtn" onclick="toggleBattleSpeed()">SPEED: 1X</button>
                     <button type="button" class="ultimate" id="ultimate" onclick="triggerUltimateOrCombo()" aria-label="Trigger Sovereign Combo or charged Abyssal Ultimate" title="Trigger Sovereign Combo or charged Abyssal Ultimate"><span>✦</span></button>
