@@ -195,7 +195,7 @@
           silver += Math.floor((18 + zone * 8 + stage * 3) * (1 + silverBonus / 100) * (1 + c.perkSilver * 0.05));
           hp = maxHp;
           if (boss) {
-            recordBoss(true); clearedZone = zone; highestStage = 0; gold += 100 + zone * 20;
+            recordBoss(true); clearedZone = zone; highestStage = 0; gold += Math.floor((100 + zone * 20) / 10);
             zoneTimes[zone] = time; zone++; stage = 1; enemyHp = spawn(); attackElapsed = 0;
             maybeSummon();
             if (clearedZone >= c.targetZone) { finished = true; break; }
