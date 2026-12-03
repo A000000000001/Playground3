@@ -598,6 +598,38 @@ function cp() {
   );
 }
 const $ = (id) => document.getElementById(id);
+let hpTrailTimers = {};
+let sfxMuted = localStorage.getItem("samsara_sfx_muted") === "true";
+let audioContext;
+function playSfx(kind = "hit") {
+  if (sfxMuted) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    audioContext ||= new AudioCtx();
+    if (audioContext.state === "suspended") audioContext.resume();
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    const now = audioContext.currentTime;
+    const tones = { hit: [180, 95], art: [520, 180], summon: [660, 920], breakthrough: [320, 880] };
+    const [start, end] = tones[kind] || tones.hit;
+    oscillator.type = kind === "hit" ? "triangle" : "sine";
+    oscillator.frequency.setValueAtTime(start, now);
+    oscillator.frequency.exponentialRampToValueAtTime(end, now + (kind === "hit" ? 0.075 : 0.22));
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(kind === "hit" ? 0.055 : 0.07, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + (kind === "hit" ? 0.09 : 0.27));
+    oscillator.connect(gain).connect(audioContext.destination);
+    oscillator.start(now);
+    oscillator.stop(now + (kind === "hit" ? 0.1 : 0.28));
+  } catch (_) { /* Audio is an optional presentation enhancement. */ }
+}
+function toggleMute() {
+  sfxMuted = !sfxMuted;
+  localStorage.setItem("samsara_sfx_muted", String(sfxMuted));
+  updateHud();
+  if (!sfxMuted) playSfx("art");
+}
 function toast(msg) {
   const t = $("toast");
   t.textContent = msg;
@@ -724,8 +756,69 @@ function addDailyProgress(index, amount = 1) {
   );
   persistDaily();
 }
+function setHealthBar(id, trailId, value) {
+  const width = `${Math.max(0, Math.min(100, value))}%`;
+  $(id).style.width = width;
+  const trail = $(trailId);
+  if (!trail) return;
+  clearTimeout(hpTrailTimers[trailId]);
+  if (!trail.style.width) trail.style.width = width;
+  hpTrailTimers[trailId] = setTimeout(() => { trail.style.width = width; }, 180);
+}
+const zonePalettes = [
+  ["#18272d", "#314642", "#bfbd87", "Mistwood Frontier"],
+  ["#2d1f24", "#593b36", "#e2a56d", "Emberfall Pass"],
+  ["#172a27", "#315448", "#91d5ad", "Jadeveil Forest"],
+  ["#1b2435", "#34425a", "#a4c8ed", "Frostmoon Ridge"],
+  ["#2b1d31", "#4f3455", "#d2a3e8", "Violet Cloudsea"],
+  ["#30251b", "#59442d", "#e4c078", "Sunfire Wastes"],
+  ["#172b31", "#2c5059", "#88dce2", "Azure Dragon Coast"],
+  ["#292022", "#52333d", "#e08d99", "Crimson Lotus Vale"],
+  ["#202526", "#40494a", "#c1d0c3", "Silent Heaven Peaks"],
+  ["#272433", "#484161", "#d0c2ff", "Celestial Rift"],
+];
+function updateZonePalette() {
+  const arena = $("arena");
+  if (!arena) return;
+  const band = Math.floor(Math.max(0, state.zone - 1) / 10);
+  const palette = zonePalettes[band % zonePalettes.length];
+  arena.style.setProperty("--zone-sky", palette[0]);
+  arena.style.setProperty("--zone-land", palette[1]);
+  arena.style.setProperty("--zone-glow", palette[2]);
+  arena.dataset.zoneBand = String(band % zonePalettes.length);
+  $("zoneTitle").textContent = `${palette[3]}${band >= 10 ? ` · ${Math.floor(band / 10) + 1}` : ""}`;
+}
+function updateArtCooldownBar() {
+  const bar = $("artCooldownBar");
+  if (!bar) return;
+  const equipped = state.equippedArts.slice(0, 4);
+  const signature = equipped.join(",");
+  if (bar.dataset.signature !== signature) {
+    bar.dataset.signature = signature;
+    bar.innerHTML = equipped.length
+      ? equipped.map((i, slot) => `<button class="art-cooldown" id="combat-art-${i}" onclick="castArt(${i})" aria-label="Cast ${artsData[i][0]}"><span class="art-slot-number">${slot + 1}</span><b>${artsData[i][0]}</b><i class="art-cooldown-fill"></i><small></small></button>`).join("")
+      : '<span class="art-empty">Equip up to four Martial Arts</span>';
+  }
+  equipped.forEach((i) => {
+    const button = $(`combat-art-${i}`);
+    if (!button) return;
+    const cooldown = Math.max(0, state.artCooldowns[i] || 0);
+    const duration = Math.max(0.1, artsData[i][4]);
+    button.classList.toggle("is-cooling", cooldown > 0);
+    button.disabled = !state.battleActive || cooldown > 0;
+    button.querySelector("small").textContent = cooldown > 0 ? `${cooldown.toFixed(1)}s` : "READY";
+    button.querySelector(".art-cooldown-fill").style.height = `${Math.min(100, cooldown / duration * 100)}%`;
+    button.title = `${artsData[i][0]} · ${cooldown > 0 ? `Ready in ${cooldown.toFixed(1)}s` : "Ready to cast"}`;
+  });
+}
 function updateHud() {
   ensureDaily();
+  updateZonePalette();
+  updateArtCooldownBar();
+  if ($("muteBtn")) {
+    $("muteBtn").textContent = sfxMuted ? "SFX: OFF" : "SFX: ON";
+    $("muteBtn").setAttribute("aria-pressed", String(sfxMuted));
+  }
   $("qi").textContent = fmt(state.qi);
   $("silver").textContent = fmt(state.silver);
   $("gold").textContent = fmt(state.gold);
@@ -1368,8 +1461,10 @@ function breakthrough() {
   state.heroHp = maxHp();
   $("aura").style.background =
     `radial-gradient(ellipse,${["#d8b568", "#7db7dd", "#86d8b4", "#d483b7", "#b8a5ef"][state.realm % 5]}55,transparent 68%)`;
+  const realmText = `${playerRealmName()}${realmStageName() ? ` · ${realmStageName()}` : ""}`;
   render();
-  toast(`Breakthrough! ${playerRealmName()}${realmStageName() ? ` ${realmStageName()}` : ""}`);
+  showBreakthroughBanner(realmText);
+  toast(`Breakthrough! ${realmText}`);
 }
 function karmaEarned() {
   const clearedStages = state.highestClearedZone * 50 + state.highestClearedStage;
@@ -1611,6 +1706,30 @@ function finishDungeon(win) {
   spawnEnemy();
   render();
 }
+function triggerCombatImpact(heavy = false) {
+  const arena = $("arena");
+  arena.classList.remove("impact-shake", "impact-freeze");
+  void arena.offsetWidth;
+  arena.classList.add("impact-shake");
+  if (heavy) arena.classList.add("impact-freeze");
+  setTimeout(() => arena.classList.remove("impact-shake", "impact-freeze"), heavy ? 180 : 100);
+}
+function showBreakthroughBanner(realmText) {
+  const banner = document.createElement("div");
+  banner.className = "breakthrough-banner";
+  banner.innerHTML = `<span>BREAKTHROUGH</span><b>${realmText}</b>`;
+  $("arena").appendChild(banner);
+  playSfx("breakthrough");
+  setTimeout(() => banner.remove(), 2200);
+}
+function createArtVfx(i) {
+  const a = artsData[i];
+  const element = document.createElement("div");
+  element.className = `art-vfx art-vfx-${String(a[1]).toLowerCase()}`;
+  element.style.setProperty("--art-color", ["#8fcbe2", "#f3c66d", "#a58ae8", "#df7d82"][i % 4]);
+  $("arena").appendChild(element);
+  setTimeout(() => element.remove(), 520);
+}
 function hitFloat(text, crit = false, target = "enemy") {
   const f = document.createElement("div");
   f.className =
@@ -1837,6 +1956,9 @@ function castArt(i) {
   slash.classList.add("play");
   $("arena").classList.add("burst");
   setTimeout(() => $("arena").classList.remove("burst"), 300);
+  createArtVfx(i);
+  triggerCombatImpact(crit);
+  playSfx("art");
   hitFloat(
     (combo ? "COMBO! " : "") + (crit ? "CRIT! " : "") + fmt(damage),
     crit || combo,
@@ -1918,6 +2040,8 @@ function castUltimate(combo = false, notify = false) {
   setTimeout(() => $("arena").classList.remove("burst"), 450);
   const ultimateDamage = totalAtk() * (combo ? 5 : 8) * (combo ? meridianBonus(5, 0.15) : 1) * meridianBonus(0, 0.1);
   applyQiDamage(ultimateDamage);
+  triggerCombatImpact(true);
+  playSfx("art");
   hitFloat((combo ? "SOVEREIGN COMBO " : "ULTIMATE ") + fmt(ultimateDamage), true);
   if (state.enemyHp <= 0) enemyDefeated();
   updateHud();
@@ -2033,6 +2157,8 @@ function enemyDamage() {
         Math.min(0.55, state.perks[4] * 0.05 + (gearBonus("hp") / 100) * 0.25)),
   );
   state.heroHp -= mitigated;
+  triggerCombatImpact(heavy);
+  playSfx("hit");
   hitFloat("-" + fmt(mitigated), false, "player");
   if (state.heroHp <= 0) {
     state.heroHp = maxHp();
@@ -2186,7 +2312,19 @@ function summon(count) {
       results.push(g.name);
     }
   }
-  render(); toast(count === 1 ? `Summoned ${results[0]}` : `Summon ×${count} complete · ${results.length} items`);
+  render();
+  playSfx("summon");
+  toast(count === 1 ? `Summoned ${results[0]}` : `Summon ×${count} complete · ${results.length} items`);
+  if (count === 10) showSummonReveal(results);
+}
+function showSummonReveal(results) {
+  const rarities = ["Common", "Fine", "Rare", "Exalted", "Epic", "Mythic", "Divine", "Celestial"];
+  const cards = results.map((name, index) => {
+    const rarity = name.match(/^(Common|Fine|Rare|Exalted|Epic|Mythic|Divine|Celestial)\b/)?.[1] || rarities[Math.min(rarities.length - 1, Math.max(0, index % 3))];
+    return `<button class="summon-reveal-card rarity-${rarity.toLowerCase()}" style="--reveal-delay:${index * 55}ms"><span>${rarity}</span><b>${name}</b></button>`;
+  }).join("");
+  $("modal").innerHTML = `<div class="summon-reveal"><button class="summon-close" onclick="closeModal()" aria-label="Close summon results">×</button><div class="summon-heading"><small>CELESTIAL CONSECRATION</small><h2>10× Summon</h2></div><div class="summon-grid">${cards}</div><button class="summon-tap-close" onclick="closeModal()">Tap to close</button></div>`;
+  $("modalBack").classList.add("open");
 }
 function equipPet(index) {
   if (index === -1) {

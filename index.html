@@ -33,14 +33,15 @@
                     <div class="resource"><label>CP</label><b id="cp">0</b></div>
                 </div>
                 <div class="stage-line"><span class="stage-text" id="stage">ZONE 1 · STAGE 1</span><span
+                        class="stage-text" id="zoneTitle">MISTWOOD FRONTIER</span><span
                         class="stage-text" id="combatState">AUTO-BATTLE</span></div>
             </div>
             <div class="combat-area">
                 <div class="hero-label">CULTIVATOR
-                    <div class="hero-hp"><i id="heroHp"></i></div>
+                    <div class="hero-hp"><i class="hp-trail" id="heroHpTrail"></i><i id="heroHp"></i></div>
                 </div>
                 <div class="enemy-label"><span id="enemyName">Ashen Wolf</span>
-                    <div class="enemy-hp"><i id="enemyHp"></i></div>
+                    <div class="enemy-hp"><i class="hp-trail" id="enemyHpTrail"></i><i id="enemyHp"></i></div>
                     <div class="qi-shield hidden" id="qiShieldWrap"><span>QI SHIELD</span><div class="qi-shield-bar"><i id="qiShieldHp"></i></div><b id="qiShieldValue">0 / 0</b></div>
                 </div>
             </div>
@@ -63,9 +64,11 @@
             <div class="banner" id="banner">SOVEREIGN COMBO</div>
             <div class="combat-message" id="combatMessage" role="status" aria-live="polite"></div>
             <div class="slash" id="slash"></div>
+            <div class="art-cooldowns" id="artCooldownBar" aria-label="Equipped martial arts"></div>
             <div class="arena-bottom">
-                <div>
+                <div class="arena-utility">
                     <button class="fight-boss" id="fightBoss" onclick="fightBoss()">⚔ FIGHT BOSS · STAGE 50</button>
+                    <button class="mute-btn" id="muteBtn" onclick="toggleMute()" aria-label="Mute sound effects">SFX: ON</button>
                     <div class="boss-clock hidden" id="bossClock">29.4s</div>
                 </div>
                 <div class="ultimate-wrap">
