@@ -1884,13 +1884,6 @@ function attack() {
     enemy.style.transform = "";
     enemy.style.filter = "";
   }, 130);
-  if (
-    state.equippedArts.includes(0) &&
-    state.equippedArts.includes(1) &&
-    state.auto &&
-    Math.random() < 0.07
-  )
-    castUltimate(true);
   if (target !== state.enemySerial) return;
   const crit = Math.random() < critStats().chance / 100,
     dmg =
@@ -2067,6 +2060,13 @@ function castUltimate(combo = false, notify = false) {
   hitFloat((combo ? "SOVEREIGN COMBO " : "ULTIMATE ") + fmt(ultimateDamage), true);
   if (state.enemyHp <= 0) enemyDefeated();
   updateHud();
+}
+function autoCastUltimateOrCombo() {
+  if (!state.auto || !state.battleActive) return;
+  const comboEquipped = state.equippedArts.includes(0) && state.equippedArts.includes(1);
+  if (comboEquipped) {
+    if (state.sovereignComboCooldown <= 0) castUltimate(true);
+  } else if (state.charge >= 100) castUltimate();
 }
 function toggleAuto() {
   state.auto = !state.auto;
@@ -2245,7 +2245,7 @@ setInterval(() => {
     if (state.petSkillCooldown <= 0) castPetSkill();
   } else state.petSkillCooldown = 0;
   state.qi += qiGainPerSecond() * dt;
-  if (state.auto && state.charge >= 100 && Math.random() < 0.14) castUltimate();
+  autoCastUltimateOrCombo();
   if (state.auto && state.enemySerial === target) {
     for (const i of state.equippedArts) {
       if (state.enemySerial !== target) break;
