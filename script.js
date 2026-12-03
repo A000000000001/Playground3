@@ -2246,7 +2246,7 @@ setInterval(() => {
   } else state.petSkillCooldown = 0;
   state.qi += qiGainPerSecond() * dt;
   if (state.auto && state.charge >= 100 && Math.random() < 0.14) castUltimate();
-  if (state.enemySerial === target) {
+  if (state.auto && state.enemySerial === target) {
     for (const i of state.equippedArts) {
       if (state.enemySerial !== target) break;
       if (state.artCooldowns[i] <= 0) castArt(i);
