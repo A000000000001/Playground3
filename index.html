@@ -54,12 +54,14 @@
                 <div class="weapon"></div>
             </div>
             <div class="pet-companion" id="petCompanion"><span id="petIcon">🌿</span><small id="petName"></small><small class="pet-skill-name" id="petSkillName"></small><small class="pet-skill-status" id="petSkillStatus"></small></div>
-            <div class="fighter enemy" id="enemy">
-                <div class="aura"></div>
-                <div class="body"></div>
-                <div class="head"></div>
-                <div class="hair"></div>
-                <div class="weapon"></div>
+            <div class="enemy-pack" id="enemyPack">
+                <div class="fighter enemy" id="enemy">
+                    <div class="aura"></div>
+                    <div class="body"></div>
+                    <div class="head"></div>
+                    <div class="hair"></div>
+                    <div class="weapon"></div>
+                </div>
             </div>
             <div class="banner" id="banner">SOVEREIGN COMBO</div>
             <div class="combat-message" id="combatMessage" role="status" aria-live="polite"></div>
@@ -72,7 +74,6 @@
                 </div>
                 <div class="ultimate-wrap">
                     <button class="auto" id="battleBtn" onclick="toggleBattle()">BATTLE: ON</button>
-                    <button class="auto" id="autoBtn" onclick="toggleAuto()">AUTO/COMBO: ON</button>
                     <button class="auto" id="speedBtn" onclick="toggleBattleSpeed()">SPEED: 1X</button>
                     <button type="button" class="ultimate" id="ultimate" onclick="triggerUltimateOrCombo()" aria-label="Trigger Sovereign Combo or charged Abyssal Ultimate" title="Trigger Sovereign Combo or charged Abyssal Ultimate"><span>✦</span></button>
                 </div>

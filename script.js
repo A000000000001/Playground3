@@ -810,13 +810,13 @@ function updateArtCooldownBar() {
     button.querySelector(".art-cooldown-fill").style.height = `${Math.min(100, cooldown / duration * 100)}%`;
     button.title = `${artsData[i][0]} · ${cooldown > 0 ? `Ready in ${cooldown.toFixed(1)}s` : "Ready to cast"}`;
   });
-  const comboEquipped = state.equippedArts.includes(0) && state.equippedArts.includes(1);
+  const comboEquipped = state.equippedArts.length === 4 && new Set(state.equippedArts).size === 4;
   const comboReady = comboEquipped && state.sovereignComboCooldown <= 0;
   const comboStatus = $("artComboStatus");
   if (comboStatus) {
     comboStatus.textContent = comboEquipped
       ? `SOVEREIGN COMBO · ${comboReady ? "READY" : `READY IN ${state.sovereignComboCooldown.toFixed(1)}s`}`
-      : `COMBO NOT FORMED · Equip ${artsData[0][0]} + ${artsData[1][0]}`;
+      : "COMBO NOT FORMED · Equip four Martial Arts";
     comboStatus.classList.toggle("is-ready", comboReady);
   }
   const comboButton = $("comboCastBtn");
@@ -847,8 +847,10 @@ function updateHud() {
   $("heroHp").style.width = Math.max(0, (state.heroHp / maxHp()) * 100) + "%";
   $("enemyHp").style.width =
     Math.max(0, (state.enemyHp / state.enemyMax) * 100) + "%";
-  const comboEquipped = state.equippedArts.includes(0) && state.equippedArts.includes(1);
+  const comboEquipped = state.equippedArts.length === 4 && new Set(state.equippedArts).size === 4;
   const comboReady = comboEquipped && state.sovereignComboCooldown <= 0;
+  const artAutoBtn = $("artAutoBtn");
+  if (artAutoBtn) artAutoBtn.textContent = state.auto ? "AUTO · ON" : "AUTO · OFF";
   $("ultimate").hidden = comboEquipped;
   const ultimateReady = !comboEquipped && state.charge >= 100;
   const comboProgress = 100 * (1 - state.sovereignComboCooldown / SOVEREIGN_COMBO_COOLDOWN);
@@ -1091,8 +1093,8 @@ function artsHTML() {
   return artLoadoutHTML() + tabs + (state.subtab === "METHODS" ? methodListHTML() : artListHTML());
 }
 function artLoadoutHTML() {
-  const comboEquipped = state.equippedArts.includes(0) && state.equippedArts.includes(1);
-  return `<section class="art-loadout"><div class="art-loadout-head"><div><span class="loadout-kicker">LIVE COMBAT LOADOUT</span><strong>Equipped Martial Arts</strong></div><span class="art-combo-status" id="artComboStatus"></span></div><div class="art-cooldowns" id="artCooldownBar" aria-label="Equipped martial arts"></div>${comboEquipped ? '<button class="combo-activate" id="comboCastBtn" onclick="triggerUltimateOrCombo()">CAST SOVEREIGN COMBO</button>' : ""}</section>`;
+  const comboEquipped = state.equippedArts.length === 4 && new Set(state.equippedArts).size === 4;
+  return `<section class="art-loadout"><div class="art-loadout-head"><div><span class="loadout-kicker">LIVE COMBAT LOADOUT</span><strong>Equipped Martial Arts</strong></div><span class="art-combo-status" id="artComboStatus"></span></div><div class="art-cooldowns" id="artCooldownBar" aria-label="Equipped martial arts"></div><div class="art-loadout-actions"><button class="combo-activate" id="comboCastBtn" onclick="triggerUltimateOrCombo()" ${comboEquipped ? "" : "disabled"}>${comboEquipped ? "CAST SOVEREIGN COMBO" : "COMBO · NEED 4 ARTS"}</button><button class="combo-auto" id="artAutoBtn" onclick="toggleAuto()">${state.auto ? "AUTO · ON" : "AUTO · OFF"}</button></div></section>`;
 }
 function artListHTML() {
   return `<div class="progress-list art-list">` + artsData
@@ -2053,17 +2055,19 @@ function castUltimate(combo = false, notify = false) {
   slash.classList.add("play");
   $("arena").classList.add("burst");
   setTimeout(() => $("arena").classList.remove("burst"), 450);
-  const ultimateDamage = totalAtk() * (combo ? 5 : 8) * (combo ? meridianBonus(5, 0.15) : 1) * meridianBonus(0, 0.1);
+  const equippedArtBonus = state.equippedArts.reduce((sum, i) => sum + artsData[i][2] * artsData[i][3] * 0.012, 0);
+  const ultimateDamage = totalAtk() * (combo ? 5 : 8) * (1 + equippedArtBonus / Math.max(1, totalAtk())) * (combo ? meridianBonus(5, 0.15) : 1) * meridianBonus(0, 0.1);
   applyQiDamage(ultimateDamage);
   triggerCombatImpact(true);
   playSfx("art");
+  b.textContent = combo ? "SOVEREIGN COMBO · EQUIPPED ARTS" : "ABYSSAL ULTIMATE · EQUIPPED ARTS";
   hitFloat((combo ? "SOVEREIGN COMBO " : "ULTIMATE ") + fmt(ultimateDamage), true);
   if (state.enemyHp <= 0) enemyDefeated();
   updateHud();
 }
 function autoCastUltimateOrCombo() {
   if (!state.auto || !state.battleActive) return;
-  const comboEquipped = state.equippedArts.includes(0) && state.equippedArts.includes(1);
+  const comboEquipped = state.equippedArts.length === 4 && new Set(state.equippedArts).size === 4;
   if (comboEquipped) {
     if (state.sovereignComboCooldown <= 0) castUltimate(true);
   } else if (state.charge >= 100) castUltimate();
@@ -2077,7 +2081,7 @@ function toggleAuto() {
 }
 function triggerUltimateOrCombo() {
   if (!state.battleActive) return toast("Battle is paused");
-  if (state.equippedArts.includes(0) && state.equippedArts.includes(1)) {
+  if (state.equippedArts.length === 4 && new Set(state.equippedArts).size === 4) {
     castUltimate(true, true);
     return;
   }
@@ -2098,6 +2102,23 @@ function toggleBattle() {
     : "BATTLE PAUSED";
   updateHud();
   toast(state.battleActive ? "Battle resumed" : "Battle paused");
+}
+function renderNormalEnemyPack() {
+  const pack = $("enemyPack");
+  const original = $("enemy");
+  if (!pack || !original) return;
+  if (state.trial || state.stage === 50) {
+    pack.classList.remove("normal-pack");
+    original.classList.remove("normal-fighter");
+    return;
+  }
+  pack.classList.add("normal-pack");
+  const enemies = ["Ashen Wolf", "Stonefang", "Mist Stalker", "Ember Hound", "Gale Panther"];
+  const start = (state.stage + state.zone - 2) % enemies.length;
+  pack.innerHTML = Array.from({ length: 5 }, (_, index) => {
+    const name = enemies[(start + index) % enemies.length];
+    return `<div class="fighter enemy normal-fighter enemy-type-${index}" data-name="${name}" title="${name}"><div class="aura"></div><div class="body"></div><div class="head"></div><div class="hair"></div><div class="weapon"></div></div>`;
+  }).join("");
 }
 function spawnEnemy() {
   state.enemySerial++;
@@ -2124,6 +2145,7 @@ function spawnEnemy() {
   state.qiShieldRegenTime = 0;
   setupQiShield();
   $("enemyName").textContent = state.enemyName;
+  renderNormalEnemyPack();
   $("enemy").classList.toggle("enemy-boss", state.stage === 50);
   $("bossClock").classList.toggle("hidden", state.stage !== 50);
   if (!state.battleActive) {

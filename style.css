@@ -294,6 +294,33 @@ button {
 .enemy {
     right: 11%;
 }
+.enemy-pack { position:absolute; right:7%; bottom:8%; width:270px; height:130px; pointer-events:none; }
+.enemy-pack.normal-pack { display:flex; align-items:flex-end; justify-content:flex-end; }
+.enemy-pack.normal-pack .fighter { position:absolute; width:58px; height:92px; bottom:0; transform-origin:bottom center; }
+.enemy-pack.normal-pack .fighter:nth-child(1){right:62px;transform:scale(.86)}
+.enemy-pack.normal-pack .fighter:nth-child(2){right:128px;transform:scale(.74)}
+.enemy-pack.normal-pack .fighter:nth-child(3){right:194px;transform:scale(.66)}
+.enemy-pack.normal-pack .fighter:nth-child(4){right:24px;transform:scale(.68)}
+.enemy-pack.normal-pack .fighter:nth-child(5){right:96px;transform:scale(.58)}
+.enemy-pack.normal-pack .fighter:nth-child(n+2) .aura{opacity:.72}
+.enemy-pack.normal-pack .body{left:15px;width:32px;height:50px}
+.enemy-pack.normal-pack .head{left:24px;bottom:46px;width:19px;height:20px}
+.enemy-pack.normal-pack .hair{left:21px;bottom:60px;width:26px;height:13px}
+.enemy-pack.normal-pack .weapon{left:2px;bottom:29px;width:38px}
+.enemy-pack { position:absolute; right:7%; bottom:8%; width:270px; height:130px; pointer-events:none; }
+.enemy-pack .enemy { right:auto; }
+.enemy-pack.normal-pack { display:flex; align-items:flex-end; justify-content:flex-end; gap:0; }
+.enemy-pack.normal-pack .fighter { position:absolute; width:58px; height:92px; bottom:0; transform-origin:bottom center; }
+.enemy-pack.normal-pack .fighter:nth-child(1){right:62px;transform:scale(.86)}
+.enemy-pack.normal-pack .fighter:nth-child(2){right:128px;transform:scale(.74)}
+.enemy-pack.normal-pack .fighter:nth-child(3){right:194px;transform:scale(.66)}
+.enemy-pack.normal-pack .fighter:nth-child(4){right:24px;transform:scale(.68)}
+.enemy-pack.normal-pack .fighter:nth-child(5){right:96px;transform:scale(.58)}
+.enemy-pack.normal-pack .fighter:nth-child(n+2) .aura{opacity:.72}
+.enemy-pack.normal-pack .body{left:15px;width:32px;height:50px}
+.enemy-pack.normal-pack .head{left:24px;bottom:46px;width:19px;height:20px}
+.enemy-pack.normal-pack .hair{left:21px;bottom:60px;width:26px;height:13px}
+.enemy-pack.normal-pack .weapon{left:2px;bottom:29px;width:38px}
 
 .fighter .aura {
     position: absolute;
@@ -1477,7 +1504,7 @@ button {
 .summon-reveal-card.rarity-rare { border-color:#71b9df; }
 .summon-tap-close { width:100%; margin-top:12px; border:1px solid #796541; border-radius:5px; background:#29282a; color:#decba0; padding:8px; }
 @keyframes summonReveal { 0% { opacity:0; transform:rotateY(90deg) scale(.8); } 100% { opacity:1; transform:rotateY(0) scale(1); } }
-@media(max-width:560px){ .art-cooldowns{grid-template-columns:repeat(4,minmax(0,1fr));width:100%;}.art-cooldown{min-width:0;padding:0 2px}.art-cooldown b{max-width:100%;font-size:6px}.art-combo-status{font-size:7px}.summon-grid{grid-template-columns:repeat(2,1fr)}.stage-line #zoneTitle{max-width:35%;overflow:hidden;text-overflow:ellipsis}.arena-utility{flex-wrap:wrap}}
+@media(max-width:560px){ .art-cooldowns{grid-template-columns:repeat(4,minmax(0,1fr));width:100%;}.art-cooldown{min-width:0;padding:0 2px}.art-cooldown b{max-width:100%;font-size:6px}.art-combo-status{font-size:7px}.summon-grid{grid-template-columns:repeat(2,1fr)}.stage-line #zoneTitle{max-width:35%;overflow:hidden;text-overflow:ellipsis}.arena-utility{flex-wrap:wrap}.enemy-pack{right:3%;width:220px}.enemy-pack.normal-pack .fighter:nth-child(3){right:174px}.enemy-pack.normal-pack .fighter:nth-child(2){right:116px}}
 @keyframes aura {
     50% {
         transform: scale(1.12);
