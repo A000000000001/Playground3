@@ -44,14 +44,18 @@ button {
 }
 
 .arena {
+    --zone-sky: #18272d;
+    --zone-land: #314642;
+    --zone-glow: #bfbd87;
     height: 44%;
     min-height: 310px;
     max-height: 405px;
     flex: none;
     position: relative;
     overflow: hidden;
-    background: linear-gradient(180deg, #14191e 0%, #1d252a 58%, #171819 100%);
-    border-bottom: 1px solid #554b37
+    background: linear-gradient(180deg, var(--zone-sky) 0%, var(--zone-land) 58%, #171819 100%);
+    border-bottom: 1px solid var(--zone-glow);
+    transition: background .8s ease, border-color .8s ease
 }
 
 .sky {
@@ -1385,6 +1389,81 @@ button {
     height: 20px
 }
 
+/* Presentation upgrade: arena palettes, cooldown slots, impact feedback, and summon reveals */
+.arena .sky {
+    background: radial-gradient(ellipse at 75% 15%, color-mix(in srgb, var(--zone-glow) 18%, transparent), transparent 38%), linear-gradient(180deg, var(--zone-sky), var(--zone-land) 68%, #171819);
+}
+.arena .moon { box-shadow: 0 0 46px color-mix(in srgb, var(--zone-glow) 28%, transparent); }
+.arena .mountain { background: var(--zone-land); }
+.arena-impact { animation: impactShake 100ms linear; }
+.arena.impact-shake { animation: impactShake 100ms linear; }
+.arena.impact-freeze { animation: impactFreeze 180ms linear; }
+.arena.heavy-telegraph { box-shadow: inset 0 0 70px #b75c4077; }
+@keyframes impactShake {
+    25% { transform: translateX(-5px); }
+    50% { transform: translateX(4px); }
+    75% { transform: translateX(-2px); }
+}
+@keyframes impactFreeze {
+    0%, 55% { filter: brightness(1.55) saturate(.7); }
+    100% { filter: none; }
+}
+.art-cooldowns {
+    position: absolute;
+    z-index: 6;
+    left: 50%;
+    bottom: 44px;
+    transform: translateX(-50%);
+    display: grid;
+    grid-template-columns: repeat(4, minmax(62px, 84px));
+    gap: 5px;
+}
+.art-cooldown {
+    position: relative;
+    height: 38px;
+    overflow: hidden;
+    border: 1px solid #c2a86a88;
+    border-radius: 5px;
+    background: #11161bcc;
+    color: #ead9ac;
+}
+.art-cooldown b { position: relative; z-index: 2; display: block; max-width: 68px; overflow: hidden; text-overflow: ellipsis; font-size: 7px; white-space: nowrap; }
+.art-cooldown small { position: relative; z-index: 2; color: #9fe0a7; font-size: 7px; }
+.art-cooldown.is-cooling small { color: #bdb49f; }
+.art-slot-number { position: absolute; left: 3px; top: 2px; z-index: 3; color: #d8c58e; font-size: 7px; }
+.art-cooldown-fill { position: absolute; z-index: 1; left: 0; bottom: 0; width: 100%; height: 0; background: #d0ad5833; transition: height .1s linear; }
+.art-empty { grid-column: 1/-1; color: #aaa396; font-size: 8px; text-align: center; }
+.hero-hp, .enemy-hp { position: relative; }
+.hero-hp i, .enemy-hp i { position: absolute; inset: 0 auto 0 0; }
+.hero-hp i:not(.hp-trail), .enemy-hp i:not(.hp-trail) { z-index: 2; }
+.hp-trail { z-index: 1; background: #e4a56d !important; transition: width .55s cubic-bezier(.2,.8,.2,1); }
+.float.crit { text-shadow: 0 0 12px #ff7768, 0 2px 3px #000; }
+.float.player-damage { animation-duration: .72s; }
+.art-vfx { position: absolute; z-index: 5; left: 48%; top: 50%; width: 80px; height: 80px; pointer-events: none; border: 3px solid var(--art-color); border-radius: 50%; filter: drop-shadow(0 0 12px var(--art-color)); animation: artVfx .52s ease-out forwards; }
+.art-vfx::before, .art-vfx::after { content:""; position:absolute; left:50%; top:-18px; width:4px; height:112px; background:var(--art-color); transform:rotate(42deg); opacity:.8; }
+.art-vfx::after { transform:rotate(-42deg); }
+@keyframes artVfx { 0% { opacity:0; transform:translate(-50%,-50%) scale(.25) rotate(-12deg); } 35% { opacity:1; } 100% { opacity:0; transform:translate(-50%,-50%) scale(1.8) rotate(18deg); } }
+.breakthrough-banner { position:absolute; z-index:12; left:50%; top:48%; transform:translate(-50%,-50%); min-width:260px; padding:13px 22px; text-align:center; border:1px solid #dfc27d; background:radial-gradient(circle,#4d402ba8,#111318f2 72%); box-shadow:0 0 40px #d7b86c55; animation:breakthroughReveal 2.2s ease forwards; }
+.breakthrough-banner span { display:block; color:#f2dfb0; font-size:9px; letter-spacing:.28em; }
+.breakthrough-banner b { display:block; margin-top:4px; color:white; font:18px Georgia,serif; }
+@keyframes breakthroughReveal { 0%{opacity:0;transform:translate(-50%,-50%) scale(.7)} 18%,78%{opacity:1;transform:translate(-50%,-50%) scale(1)} 100%{opacity:0;transform:translate(-50%,-70%) scale(1.08)} }
+.arena-utility { display:flex; align-items:center; gap:6px; }
+.mute-btn { height:24px; border:1px solid #64583e; border-radius:4px; background:#17191d; color:#bdb49f; font-size:8px; }
+.summon-reveal { text-align:center; }
+.summon-close { float:right; border:0; background:none; color:#cfc3a5; font-size:20px; }
+.summon-heading small { color:#ad9d78; letter-spacing:.18em; }
+.summon-heading h2 { margin:4px 0 12px; }
+.summon-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:7px; }
+.summon-reveal-card { min-height:82px; padding:7px 4px; border:1px solid #777; border-radius:7px; background:linear-gradient(145deg,#34353a,#17181c); color:#ddd; animation:summonReveal .45s var(--reveal-delay) both; }
+.summon-reveal-card span { display:block; font-size:8px; text-transform:uppercase; letter-spacing:.08em; }
+.summon-reveal-card b { display:block; margin-top:8px; font-size:8px; }
+.summon-reveal-card.rarity-mythic,.summon-reveal-card.rarity-divine,.summon-reveal-card.rarity-celestial { border-color:#e0c270; box-shadow:0 0 14px #d3a94e55; background:radial-gradient(circle at 50% 20%,#80683b,#25222a 72%); }
+.summon-reveal-card.rarity-epic { border-color:#bd91d9; }
+.summon-reveal-card.rarity-exalted { border-color:#de8ca1; }
+.summon-reveal-card.rarity-rare { border-color:#71b9df; }
+.summon-tap-close { width:100%; margin-top:12px; border:1px solid #796541; border-radius:5px; background:#29282a; color:#decba0; padding:8px; }
+@keyframes summonReveal { 0% { opacity:0; transform:rotateY(90deg) scale(.8); } 100% { opacity:1; transform:rotateY(0) scale(1); } }
+@media(max-width:560px){ .art-cooldowns{grid-template-columns:repeat(4,1fr);width:94%;}.art-cooldown{min-width:0}.summon-grid{grid-template-columns:repeat(2,1fr)}.stage-line #zoneTitle{max-width:35%;overflow:hidden;text-overflow:ellipsis}.arena-utility{flex-wrap:wrap}}
 @keyframes aura {
     50% {
         transform: scale(1.12);
