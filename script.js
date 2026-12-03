@@ -179,6 +179,7 @@ const state = {
   tab: "Training",
   subtab: "ARTS",
   gearSub: "EQUIPMENT",
+  selectedRarity: "All",
   trainingSub: "SILVER",
   questTab: "DAILY",
   qi: 0,
@@ -866,7 +867,8 @@ function updateHud() {
   $("ultimate").setAttribute("aria-label", $("ultimate").title);
   $("ultimate").querySelector("span").textContent =
     comboEquipped && !comboReady ? Math.ceil(state.sovereignComboCooldown) : "✦";
-  $("autoBtn").textContent = `AUTO/COMBO: ${state.auto ? "ON" : "OFF"}`;
+  const legacyAutoBtn = $("autoBtn");
+  if (legacyAutoBtn) legacyAutoBtn.textContent = `AUTO: ${state.auto ? "ON" : "OFF"}`;
   $("battleBtn").textContent = `BATTLE: ${state.battleActive ? "ON" : "OFF"}`;
   $("battleBtn").classList.toggle("battle-paused", !state.battleActive);
   $("fightBoss").style.display = state.stage === 49 ? "inline-block" : "none";
@@ -1483,8 +1485,10 @@ function breakthrough() {
     state.tier++;
   }
   state.heroHp = maxHp();
-  $("aura").style.background =
-    `radial-gradient(ellipse,${["#d8b568", "#7db7dd", "#86d8b4", "#d483b7", "#b8a5ef"][state.realm % 5]}55,transparent 68%)`;
+  const heroAura = document.querySelector("#hero .aura");
+  if (heroAura)
+    heroAura.style.background =
+      `radial-gradient(ellipse,${["#d8b568", "#7db7dd", "#86d8b4", "#d483b7", "#b8a5ef"][state.realm % 5]}55,transparent 68%)`;
   const realmText = `${playerRealmName()}${realmStageName() ? ` · ${realmStageName()}` : ""}`;
   render();
   showBreakthroughBanner(realmText);
@@ -1669,6 +1673,7 @@ function finishTrial(win) {
       );
     } else
       toast(`Duel victory · +${refine} Refine Shards · +${art} Art Shards`);
+    if (!trial.duel) showZoneBanner("SPIRE CLEARED", `FLOOR ${trial.floor}`, "victory");
   } else toast("Challenge ended");
   spawnEnemy();
   render();
@@ -1728,6 +1733,7 @@ function finishDungeon(win) {
     toast(
       `Dungeon victory · ${dungeonReward(trial.dungeon, tier).join(" · ")} · Tier ${state.dungeonTier[trial.dungeon]} unlocked`,
     );
+    showZoneBanner("DUNGEON CLEARED", `${["SILVER VAULT", "GOLD MINE", "SPIRIT BEAST DEN", "FORGED ARMORY"][trial.dungeon]} · TIER ${tier}`, "victory");
   } else toast("Dungeon ended · entry used · tier unchanged · normal combat restored");
   spawnEnemy();
   render();
@@ -1748,6 +1754,15 @@ function showBreakthroughBanner(realmText) {
   playSfx("breakthrough");
   setTimeout(() => banner.remove(), 2200);
 }
+function showZoneBanner(kicker, title, tone = "victory") {
+  const arena = $("arena");
+  if (!arena) return;
+  const banner = document.createElement("div");
+  banner.className = `zone-banner ${tone}`;
+  banner.innerHTML = `<span>${kicker}</span><b>${title}</b><i></i>`;
+  arena.appendChild(banner);
+  setTimeout(() => banner.remove(), 2600);
+}
 function createArtVfx(i) {
   const a = artsData[i];
   const element = document.createElement("div");
@@ -1756,6 +1771,44 @@ function createArtVfx(i) {
   $("arena").appendChild(element);
   setTimeout(() => element.remove(), 520);
 }
+function spawnImpactSpark(crit = false, target = "enemy") {
+  const arena = $("arena");
+  if (!arena) return;
+  const burst = document.createElement("div");
+  burst.className = "impact-spark" + (crit ? " crit" : "");
+  burst.style.left = target === "player" ? "17%" : 58 + Math.random() * 18 + "%";
+  burst.style.top = target === "player" ? "62%" : 51 + Math.random() * 14 + "%";
+  const count = crit ? 9 : 5;
+  burst.innerHTML = Array.from({ length: count }, (_, index) =>
+    `<i style="--a:${Math.round((360 / count) * index + Math.random() * 26)}deg;--d:${Math.round(22 + Math.random() * 30)}px;--s:${(0.7 + Math.random() * 0.8).toFixed(2)}"></i>`
+  ).join("");
+  arena.appendChild(burst);
+  setTimeout(() => burst.remove(), 520);
+}
+function flashDamage() {
+  const flash = $("damageFlash");
+  if (!flash) return;
+  flash.classList.remove("show");
+  void flash.offsetWidth;
+  flash.classList.add("show");
+}
+function buildArenaAtmosphere() {
+  const stars = $("stars");
+  if (stars && !stars.childElementCount) {
+    stars.innerHTML = Array.from({ length: 46 }, () => {
+      const size = Math.random() < 0.18 ? 2 : 1;
+      return `<i style="left:${(Math.random() * 100).toFixed(1)}%;top:${(Math.random() * 58).toFixed(1)}%;width:${size}px;height:${size}px;--twinkle:${(2.4 + Math.random() * 4.5).toFixed(1)}s;--delay:${(Math.random() * 5).toFixed(1)}s;--alpha:${(0.22 + Math.random() * 0.65).toFixed(2)}"></i>`;
+    }).join("");
+  }
+  const ambient = $("ambient");
+  if (ambient && !ambient.childElementCount) {
+    ambient.innerHTML = Array.from({ length: 16 }, () => {
+      const size = (1.5 + Math.random() * 2.8).toFixed(1);
+      return `<i style="left:${(Math.random() * 100).toFixed(1)}%;--size:${size}px;--drift:${(Math.random() * 90 - 45).toFixed(0)}px;--rise:${(150 + Math.random() * 190).toFixed(0)}px;--dur:${(7 + Math.random() * 9).toFixed(1)}s;--delay:${(Math.random() * -14).toFixed(1)}s;--mote-alpha:${(0.25 + Math.random() * 0.55).toFixed(2)}"></i>`;
+    }).join("");
+  }
+}
+
 function hitFloat(text, crit = false, target = "enemy") {
   const f = document.createElement("div");
   f.className =
@@ -1880,14 +1933,15 @@ function attack() {
   const target = state.enemySerial,
     hero = $("hero"),
     enemy = $("enemy");
-  hero.style.transform = "translateX(12px)";
-  enemy.style.transform = "translateX(8px)";
-  enemy.style.filter = "brightness(1.7) drop-shadow(0 5px 5px #0009)";
+  hero.classList.remove("attacking");
+  enemy.classList.remove("struck");
+  void hero.offsetWidth;
+  hero.classList.add("attacking");
+  enemy.classList.add("struck");
   setTimeout(() => {
-    hero.style.transform = "";
-    enemy.style.transform = "";
-    enemy.style.filter = "";
-  }, 130);
+    hero.classList.remove("attacking");
+    enemy.classList.remove("struck");
+  }, 190);
   if (target !== state.enemySerial) return;
   const crit = Math.random() < critStats().chance / 100,
     dmg =
@@ -1895,6 +1949,7 @@ function attack() {
       (0.65 + Math.random() * 0.55) *
       (crit ? critStats().damage / 100 : 1);
   applyQiDamage(dmg);
+  spawnImpactSpark(crit);
   state.charge = Math.min(100, state.charge + 3.4);
   hitFloat((crit ? "CRIT! " : "") + fmt(dmg), crit);
   if (state.enemyHp <= 0) enemyDefeated();
@@ -1924,6 +1979,7 @@ function castPetSkill() {
     hitFloat("+" + fmt(healing), false, "player");
   }
   hitFloat(`${petData[pet.index][2]} · ${fmt(damage)}`, crit);
+  spawnImpactSpark(crit);
   showCombatMessage(`${petData[pet.index][0]} used ${petData[pet.index][2]}!`);
   if (state.enemySerial === target && state.enemyHp <= 0) enemyDefeated();
 }
@@ -2025,11 +2081,18 @@ function enemyDefeated() {
     state.refineShards += 3;
     $("bossClock").classList.add("hidden");
     $("combatState").textContent = "AUTO-BATTLE";
+    const clearedPalette = zonePalettes[Math.floor((clearedZone - 1) / 10) % zonePalettes.length];
+    showZoneBanner("ZONE CLEARED", `ZONE ${clearedZone} · ${clearedPalette[3]}`, "victory");
+    playSfx("breakthrough");
     toast(`Zone ${state.zone - 1} boss defeated! +3 Refine Shards`);
-  } else if (state.stage < 50) {
+  } else if (state.stage < 49) {
     state.highestClearedStage = Math.max(state.highestClearedStage, state.stage);
     state.stage++;
     state.heroHp = maxHp();
+  } else {
+    state.highestClearedStage = Math.max(state.highestClearedStage, 49);
+    state.heroHp = maxHp();
+    showCombatMessage("STAGE 49 CLEARED · BOSS GATE OPEN");
   }
   if (state.stage === 49) $("fightBoss").style.display = "inline-block";
   spawnEnemy();
@@ -2062,6 +2125,7 @@ function castUltimate(combo = false, notify = false) {
   applyQiDamage(ultimateDamage);
   triggerCombatImpact(true);
   playSfx("art");
+  spawnImpactSpark(true);
   b.textContent = combo ? "SOVEREIGN COMBO · EQUIPPED ARTS" : "ABYSSAL ULTIMATE · EQUIPPED ARTS";
   hitFloat((combo ? "SOVEREIGN COMBO " : "ULTIMATE ") + fmt(ultimateDamage), true);
   if (state.enemyHp <= 0) enemyDefeated();
@@ -2106,7 +2170,7 @@ function toggleBattle() {
   toast(state.battleActive ? "Battle resumed" : "Battle paused");
 }
 function enemyFighterMarkup(name, extraClass = "") {
-  return `<div class="fighter enemy ${extraClass}" data-name="${name}" title="${name}"><div class="aura"></div><div class="body"></div><div class="head"></div><div class="hair"></div><div class="weapon"></div></div>`;
+  return `<div class="fighter enemy ${extraClass}" data-name="${name}" title="${name}"><div class="shadow"></div><div class="figure"><div class="aura"></div><div class="legs"></div><div class="robe"></div><div class="body"></div><div class="sash"></div><div class="shoulder"></div><div class="head"></div><div class="hair"></div><div class="weapon"></div></div></div>`;
 }
 
 function renderNormalEnemyPack() {
@@ -2172,6 +2236,22 @@ function spawnEnemy() {
   }
   updateHud();
 }
+function fightBoss() {
+  if (state.trial) return toast("Finish your current challenge first");
+  if (state.stage !== 49) return toast("Boss challenge unlocks at Stage 49");
+  if (!state.battleActive) {
+    state.battleActive = true;
+    attackElapsed = 0;
+    enemyAttackElapsed = 0;
+  }
+  state.stage = 50;
+  state.heroHp = maxHp();
+  spawnEnemy();
+  render();
+  playSfx("breakthrough");
+  showZoneBanner("BOSS CHALLENGE", "SOVEREIGN SHADE", "boss");
+  showCombatMessage("SOVEREIGN SHADE AWAKENS · DEFEAT IT IN 30s");
+}
 document.querySelectorAll(".nav button").forEach((b) =>
   b.addEventListener("click", () => {
     state.tab = b.dataset.tab;
@@ -2179,6 +2259,7 @@ document.querySelectorAll(".nav button").forEach((b) =>
   }),
 );
 spawnEnemy();
+buildArenaAtmosphere();
 render();
 let attackElapsed = 0;
 let enemyAttackElapsed = 0;
@@ -2217,6 +2298,15 @@ function enemyDamage() {
   state.heroHp -= mitigated;
   triggerCombatImpact(heavy);
   playSfx("hit");
+  spawnImpactSpark(false, "player");
+  flashDamage();
+  const heroFighter = $("hero");
+  if (heroFighter) {
+    heroFighter.classList.remove("hurt");
+    void heroFighter.offsetWidth;
+    heroFighter.classList.add("hurt");
+    setTimeout(() => heroFighter.classList.remove("hurt"), 260);
+  }
   hitFloat("-" + fmt(mitigated), false, "player");
   if (state.heroHp <= 0) {
     state.heroHp = maxHp();
