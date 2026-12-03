@@ -301,7 +301,7 @@ function guidedQuestReward(step) {
   const cycle = Math.floor(step / guidedQuests.length);
   return {
     silver: 80 + index * 45,
-    gold: 500 + index * 100 + cycle * 250,
+    gold: Math.floor((500 + index * 100 + cycle * 250) / 10),
     qi: 50 + index * 35,
     artShards: 1,
   };
@@ -312,10 +312,10 @@ const dailyTasks = [
   ["Celestial Challenge", 1, "Spire floors cleared"],
 ];
 const achievements = [
-  ["Master Summoner", "summons", 1000, 25000, "Complete 1,000 summons"],
-  ["Zone Conqueror", "zones", 10, 5000, "Clear Zone 10"],
-  ["Thousand Foes", "foes", 1000, 10000, "Defeat 1,000 enemies"],
-  ["Spire Legend", "tower", 50, 25000, "Clear Spire Floor 50"],
+  ["Master Summoner", "summons", 1000, 2500, "Complete 1,000 summons"],
+  ["Zone Conqueror", "zones", 10, 500, "Clear Zone 10"],
+  ["Thousand Foes", "foes", 1000, 1000, "Defeat 1,000 enemies"],
+  ["Spire Legend", "tower", 50, 2500, "Clear Spire Floor 50"],
 ];
 try {
   const savedAchievements = JSON.parse(
@@ -937,7 +937,7 @@ function openDaily() {
       const progress = state.daily.progress[i],
         done = progress >= task[1],
         claimed = state.daily.claimed[i];
-      const rewards = ["1000 Gold · 1 Art Shard", "1500 Gold · 80 Spirit Qi", "1000 Gold · 3 Refine Shards · 2 Art Shards"];
+      const rewards = ["100 Gold · 1 Art Shard", "150 Gold · 80 Spirit Qi", "100 Gold · 3 Refine Shards · 2 Art Shards"];
       return `<div class="card quest-card"><div class="card-title">Daily · ${task[0]} <span class="tag">${claimed ? "CLAIMED" : done ? "READY" : `${progress}/${task[1]}`}</span></div><div class="item-desc"><b>Goal:</b> ${task[1]} ${task[2]}</div><div class="item-desc"><b>Reward:</b> ${rewards[i]}</div><div class="progress"><i style="width:${Math.min(100, (progress / task[1]) * 100)}%"></i></div><div class="item-actions"><button class="claim" onclick="claimDaily(${i})" ${!done || claimed ? "disabled" : ""}>${claimed ? "CLAIMED" : done ? "CLAIM REWARD" : "IN PROGRESS"}</button></div></div>`;
     })
     .join("");
@@ -981,13 +981,13 @@ function claimDaily(index) {
     return;
   state.daily.claimed[index] = true;
   if (index === 0) {
-    state.gold += 1000;
+    state.gold += 100;
     state.artShards += 1;
   } else if (index === 1) {
-    state.gold += 1500;
+    state.gold += 150;
     state.qi += 80;
   } else {
-    state.gold += 1000;
+    state.gold += 100;
     state.refineShards += 3;
     state.artShards += 2;
   }
@@ -1575,7 +1575,7 @@ function dungeonEnemyHealth(tier) {
 }
 function dungeonReward(index, tier) {
   if (index === 0) return [`${fmt(Math.floor(2000 * Math.pow(2, tier - 1)))} Silver`];
-  if (index === 1) return [`${fmt(Math.floor(150 * Math.pow(1.35, tier - 1)))} Gold`];
+  if (index === 1) return [`${fmt(Math.floor(150 * Math.pow(1.35, tier - 1) / 10))} Gold`];
   if (index === 2) return [`${3 + tier} Pet Tickets`];
   return [`${2 + Math.floor(tier / 3)} Equipment Tickets`, `${5 + tier} Refine Shards`];
 }
@@ -1656,7 +1656,7 @@ function finishTrial(win) {
     state.refineShards += refine;
     state.artShards += art;
     if (!trial.duel) {
-      const goldReward = 100 + floor * 25;
+      const goldReward = Math.floor((100 + floor * 25) / 10);
       state.gold += goldReward;
       state.trialFloor = Math.max(state.trialFloor, floor + 1);
       addDailyProgress(2);
@@ -1710,7 +1710,7 @@ function finishDungeon(win) {
   if (win) {
     const tier = trial.tier;
     if (trial.dungeon === 0) state.silver += Math.floor(2000 * Math.pow(2, tier - 1));
-    if (trial.dungeon === 1) state.gold += Math.floor(150 * Math.pow(1.35, tier - 1));
+    if (trial.dungeon === 1) state.gold += Math.floor(150 * Math.pow(1.35, tier - 1) / 10);
     if (trial.dungeon === 2) state.petTickets += 3 + tier;
     if (trial.dungeon === 3) {
       state.equipmentTickets += 2 + Math.floor(tier / 3);
@@ -2008,7 +2008,7 @@ function enemyDefeated() {
   );
   if (boss) {
     state.heroHp = maxHp();
-    state.gold += 100 + state.zone * 20;
+    state.gold += Math.floor((100 + state.zone * 20) / 10);
     addGuidedProgress("bosses");
     addGuidedProgress("zones");
     addAchievementProgress("zones");
