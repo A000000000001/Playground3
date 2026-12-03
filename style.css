@@ -550,6 +550,10 @@ button {
     gap: 7px
 }
 
+.ultimate[hidden] {
+    display: none
+}
+
 .ultimate {
     width: 42px;
     height: 42px;
@@ -1408,14 +1412,22 @@ button {
     0%, 55% { filter: brightness(1.55) saturate(.7); }
     100% { filter: none; }
 }
+.art-loadout {
+    margin-bottom: 10px;
+    padding: 9px;
+    border: 1px solid #62563d;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #292720, #191a1d 68%);
+}
+.art-loadout-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:7px; }
+.art-loadout-head > div { display:grid; gap:3px; }
+.art-loadout-head strong { color:#e4d3a7; font:12px Georgia,serif; }
+.loadout-kicker { color:#9c8b62; font-size:7px; letter-spacing:.16em; }
+.art-combo-status { max-width:58%; color:#b6aa90; font-size:8px; text-align:right; }
+.art-combo-status.is-ready { color:#a5e5ad; text-shadow:0 0 8px #80cf8c55; }
 .art-cooldowns {
-    position: absolute;
-    z-index: 6;
-    left: 50%;
-    bottom: 44px;
-    transform: translateX(-50%);
     display: grid;
-    grid-template-columns: repeat(4, minmax(62px, 84px));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 5px;
 }
 .art-cooldown {
@@ -1433,6 +1445,8 @@ button {
 .art-slot-number { position: absolute; left: 3px; top: 2px; z-index: 3; color: #d8c58e; font-size: 7px; }
 .art-cooldown-fill { position: absolute; z-index: 1; left: 0; bottom: 0; width: 100%; height: 0; background: #d0ad5833; transition: height .1s linear; }
 .art-empty { grid-column: 1/-1; color: #aaa396; font-size: 8px; text-align: center; }
+.combo-activate { width:100%; margin-top:7px; padding:7px; border:1px solid #8e7544; border-radius:5px; background:linear-gradient(90deg,#403623,#29251e); color:#f0d99d; font-size:8px; letter-spacing:.08em; }
+.combo-activate:disabled { opacity:.58; color:#aaa28f; }
 .hero-hp, .enemy-hp { position: relative; }
 .hero-hp i, .enemy-hp i { position: absolute; inset: 0 auto 0 0; }
 .hero-hp i:not(.hp-trail), .enemy-hp i:not(.hp-trail) { z-index: 2; }
@@ -1463,7 +1477,7 @@ button {
 .summon-reveal-card.rarity-rare { border-color:#71b9df; }
 .summon-tap-close { width:100%; margin-top:12px; border:1px solid #796541; border-radius:5px; background:#29282a; color:#decba0; padding:8px; }
 @keyframes summonReveal { 0% { opacity:0; transform:rotateY(90deg) scale(.8); } 100% { opacity:1; transform:rotateY(0) scale(1); } }
-@media(max-width:560px){ .art-cooldowns{grid-template-columns:repeat(4,1fr);width:94%;}.art-cooldown{min-width:0}.summon-grid{grid-template-columns:repeat(2,1fr)}.stage-line #zoneTitle{max-width:35%;overflow:hidden;text-overflow:ellipsis}.arena-utility{flex-wrap:wrap}}
+@media(max-width:560px){ .art-cooldowns{grid-template-columns:repeat(4,minmax(0,1fr));width:100%;}.art-cooldown{min-width:0;padding:0 2px}.art-cooldown b{max-width:100%;font-size:6px}.art-combo-status{font-size:7px}.summon-grid{grid-template-columns:repeat(2,1fr)}.stage-line #zoneTitle{max-width:35%;overflow:hidden;text-overflow:ellipsis}.arena-utility{flex-wrap:wrap}}
 @keyframes aura {
     50% {
         transform: scale(1.12);

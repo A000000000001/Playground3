@@ -810,6 +810,20 @@ function updateArtCooldownBar() {
     button.querySelector(".art-cooldown-fill").style.height = `${Math.min(100, cooldown / duration * 100)}%`;
     button.title = `${artsData[i][0]} · ${cooldown > 0 ? `Ready in ${cooldown.toFixed(1)}s` : "Ready to cast"}`;
   });
+  const comboEquipped = state.equippedArts.includes(0) && state.equippedArts.includes(1);
+  const comboReady = comboEquipped && state.sovereignComboCooldown <= 0;
+  const comboStatus = $("artComboStatus");
+  if (comboStatus) {
+    comboStatus.textContent = comboEquipped
+      ? `SOVEREIGN COMBO · ${comboReady ? "READY" : `READY IN ${state.sovereignComboCooldown.toFixed(1)}s`}`
+      : `COMBO NOT FORMED · Equip ${artsData[0][0]} + ${artsData[1][0]}`;
+    comboStatus.classList.toggle("is-ready", comboReady);
+  }
+  const comboButton = $("comboCastBtn");
+  if (comboButton) {
+    comboButton.disabled = !state.battleActive || !comboReady;
+    comboButton.textContent = comboReady ? "CAST SOVEREIGN COMBO" : `COMBO · ${state.battleActive ? `${state.sovereignComboCooldown.toFixed(1)}s` : "BATTLE PAUSED"}`;
+  }
 }
 function updateHud() {
   ensureDaily();
@@ -835,6 +849,7 @@ function updateHud() {
     Math.max(0, (state.enemyHp / state.enemyMax) * 100) + "%";
   const comboEquipped = state.equippedArts.includes(0) && state.equippedArts.includes(1);
   const comboReady = comboEquipped && state.sovereignComboCooldown <= 0;
+  $("ultimate").hidden = comboEquipped;
   const ultimateReady = !comboEquipped && state.charge >= 100;
   const comboProgress = 100 * (1 - state.sovereignComboCooldown / SOVEREIGN_COMBO_COOLDOWN);
   $("ultimate").style.setProperty("--charge", `${comboEquipped ? comboProgress : state.charge}%`);
@@ -1016,7 +1031,10 @@ function render() {
   ] = heads[state.tab];
   const root = $("content");
   if (state.tab === "Training") root.innerHTML = trainingHTML();
-  if (state.tab === "Arts") root.innerHTML = artsHTML();
+  if (state.tab === "Arts") {
+    root.innerHTML = artsHTML();
+    updateArtCooldownBar();
+  }
   if (state.tab === "Gear") root.innerHTML = gearHTML();
   if (state.tab === "Realm") root.innerHTML = realmHTML();
   if (state.tab === "Cycle") root.innerHTML = cycleHTML();
@@ -1070,7 +1088,11 @@ function buyGoldUpgrade(i) {
 }
 function artsHTML() {
   const tabs = `<div class="subtabs"><button class="${state.subtab === "ARTS" ? "active" : ""}" onclick="setSub('ARTS')">MARTIAL ARTS</button><button class="${state.subtab === "METHODS" ? "active" : ""}" onclick="setSub('METHODS')">CULTIVATION METHODS</button></div>`;
-  return tabs + (state.subtab === "METHODS" ? methodListHTML() : artListHTML());
+  return artLoadoutHTML() + tabs + (state.subtab === "METHODS" ? methodListHTML() : artListHTML());
+}
+function artLoadoutHTML() {
+  const comboEquipped = state.equippedArts.includes(0) && state.equippedArts.includes(1);
+  return `<section class="art-loadout"><div class="art-loadout-head"><div><span class="loadout-kicker">LIVE COMBAT LOADOUT</span><strong>Equipped Martial Arts</strong></div><span class="art-combo-status" id="artComboStatus"></span></div><div class="art-cooldowns" id="artCooldownBar" aria-label="Equipped martial arts"></div>${comboEquipped ? '<button class="combo-activate" id="comboCastBtn" onclick="triggerUltimateOrCombo()">CAST SOVEREIGN COMBO</button>' : ""}</section>`;
 }
 function artListHTML() {
   return `<div class="progress-list art-list">` + artsData
