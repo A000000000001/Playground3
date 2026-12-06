@@ -1,6 +1,10 @@
 const SOVEREIGN_COMBO_COOLDOWN = 15;
 const MAX_REALM14_INCREMENTS = 1_000_000_000;
 const MAX_QI_REQUIREMENT = Number.MAX_SAFE_INTEGER;
+const OFFLINE_CAP_SECONDS = 24 * 60 * 60;
+const OFFLINE_READY_SECONDS = 60;
+const OFFLINE_AUTO_SHOW_SECONDS = 10 * 60;
+const OFFLINE_TICK_MS = 20000;
 const fmt = (n) => {
   if (!Number.isFinite(n)) return "0";
   if (n < 1000) return Math.floor(n).toLocaleString("en-US");
@@ -211,6 +215,10 @@ const state = {
   offlineLastClaim: Date.now(),
   offlineSilver: 0,
   offlineQi: 0,
+  offlineLastSeen: 0,
+  offlinePendingSeconds: 0,
+  offlineTotalSeconds: 0,
+  offlineClaims: 0,
   comboMode: "auto",
   tempering: {},
   perks: [0, 0, 0, 0, 0, 0],
@@ -379,6 +387,15 @@ try {
 try {
   const savedOffline = JSON.parse(localStorage.getItem("blade-samsara-offline") || "null");
   if (savedOffline) {
+    const lastSeen = Number(savedOffline.offlineLastSeen);
+    if (Number.isFinite(lastSeen) && lastSeen > 0) state.offlineLastSeen = lastSeen;
+    const pendingSeconds = Number(savedOffline.offlinePendingSeconds);
+    if (Number.isFinite(pendingSeconds))
+      state.offlinePendingSeconds = Math.max(0, Math.min(OFFLINE_CAP_SECONDS, Math.floor(pendingSeconds)));
+    const totalSeconds = Number(savedOffline.offlineTotalSeconds);
+    if (Number.isFinite(totalSeconds)) state.offlineTotalSeconds = Math.max(0, Math.floor(totalSeconds));
+    const claims = Number(savedOffline.offlineClaims);
+    if (Number.isFinite(claims)) state.offlineClaims = Math.max(0, Math.floor(claims));
     state.offlineLevels = Math.max(0, Math.min(12, Number(savedOffline.offlineLevels) || 0));
     state.offlineLastClaim = Math.max(0, Number(savedOffline.offlineLastClaim) || Date.now());
   }
@@ -386,9 +403,16 @@ try {
 try {
   const savedFull = JSON.parse(localStorage.getItem("blade-samsara-save") || "null");
   if (savedFull && typeof savedFull === "object") {
-    const arraysToKeep = ["training","goldTraining","perks","mastery","artPerks","artCooldowns","unlockedArts","equippedArts","unlockedMethods","methodMastery","ownedGear","ownedPets","achievements","daily"];
+    const ignoredOfflineKeys = new Set([
+      "offlineLevels",
+      "offlineLastClaim",
+      "offlineLastSeen",
+      "offlinePendingSeconds",
+      "offlineTotalSeconds",
+      "offlineClaims",
+    ]);
     Object.keys(savedFull).forEach((key) => {
-      if (key === "offlineLevels" || key === "offlineLastClaim") return;
+      if (ignoredOfflineKeys.has(key)) return;
       if (key in state) state[key] = savedFull[key];
     });
     const savedResonanceZones = Number(savedFull.resonanceZones);
@@ -671,40 +695,192 @@ function persistPets() {
 function persistOffline() {
   try {
     localStorage.setItem("blade-samsara-offline", JSON.stringify({
-      offlineLevels: state.offlineLevels,
-      offlineLastClaim: state.offlineLastClaim,
+      offlineLastSeen: state.offlineLastSeen,
+      offlinePendingSeconds: state.offlinePendingSeconds,
+      offlineTotalSeconds: state.offlineTotalSeconds || 0,
+      offlineClaims: state.offlineClaims || 0,
+      offlineLevels: 0,
+      offlineLastClaim: state.offlineLastSeen || Date.now(),
     }));
   } catch (e) {}
 }
-function updateOfflineLevels() {
-  const now = Date.now();
-  const elapsed = Math.max(0, now - (state.offlineLastClaim || now));
-  const pending = Math.floor(elapsed / (2 * 60 * 60 * 1000));
-  state.offlineLevels = Math.min(12, (state.offlineLevels || 0) + pending);
-  if (pending > 0) {
-    state.offlineLastClaim = (state.offlineLastClaim || now) + pending * 2 * 60 * 60 * 1000;
-    state.offlineSilver = (state.offlineSilver || 0) + pending * 100 * Math.max(1, state.zone);
-    state.offlineQi = (state.offlineQi || 0) + pending * 3600 * qiGainPerSecond();
-  }
-  if (!state.offlineLastClaim) state.offlineLastClaim = now;
-  persistOffline(); persistFullSave();
-  return state.offlineLevels;
+function formatOfflineDuration(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m`;
+  return `${total}s`;
 }
-function claimOfflineKarma() {
-  updateOfflineLevels();
-  if (!state.offlineLevels) return toast("No Offline Progress ready");
-  const levels = state.offlineLevels;
-  state.karma += levels * 10;
-  state.silver += state.offlineSilver || 0;
-  state.qi += state.offlineQi || 0;
+function offlineRewardFor(seconds) {
+  const capped = Math.max(0, Math.min(OFFLINE_CAP_SECONDS, Math.floor(Number(seconds) || 0)));
+  const hours = capped / 3600;
+  const bonus = 1 + Math.min(0.5, Math.floor(hours / 4) * 0.1);
+  const realmBoost = 1 + Math.min(2, (Number(state.realm) || 0) * 0.12 + (Number(state.cycle) || 0) * 0.2);
+  const silverBoost = 1 + gearBonus("silver") / 100 + (Number(state.perks[5]) || 0) * 0.05;
+  const silver = Math.floor((6 + Math.max(1, state.zone) * 2.4) * (capped / 60) * realmBoost * silverBoost * bonus);
+  const qi = Math.floor(qiGainPerSecond() * capped * 0.55 * bonus);
+  const karma = Math.floor((capped / 900) * bonus);
+  const refineShards = Math.floor(capped / 21600);
+  return {
+    seconds: capped,
+    capped: capped >= OFFLINE_CAP_SECONDS,
+    bonus,
+    silver,
+    qi,
+    karma,
+    refineShards,
+    ready: capped >= OFFLINE_READY_SECONDS,
+  };
+}
+function collectOfflineTime() {
+  const now = Date.now();
+  const lastSeen = Number(state.offlineLastSeen) || now;
+  const elapsed = Math.max(0, Math.floor((now - lastSeen) / 1000));
+  state.offlineLastSeen = now;
+  if (elapsed > 0) {
+    state.offlinePendingSeconds = Math.min(
+      OFFLINE_CAP_SECONDS,
+      (state.offlinePendingSeconds || 0) + elapsed,
+    );
+    persistOffline();
+    updateOfflineBadge();
+  }
+  return elapsed;
+}
+function initializeOfflineRewards() {
+  const now = Date.now();
+  if (!state.offlineLastSeen) {
+    const legacyLevels = Math.max(0, Math.min(12, Number(state.offlineLevels) || 0));
+    const legacyStart = Number(state.offlineLastClaim);
+    if (legacyLevels > 0) {
+      state.offlinePendingSeconds = Math.min(OFFLINE_CAP_SECONDS, legacyLevels * 7200);
+      state.offlineLastSeen = Number.isFinite(legacyStart) && legacyStart > 0
+        ? Math.min(now, legacyStart + legacyLevels * 7200000)
+        : now;
+    } else {
+      state.offlineLastSeen = Number.isFinite(legacyStart) && legacyStart > 0
+        ? Math.min(now, legacyStart)
+        : now;
+    }
+  }
   state.offlineLevels = 0;
   state.offlineSilver = 0;
   state.offlineQi = 0;
-  persistOffline(); persistFullSave();
-  render();
-  toast(`Claimed ${levels * 10} Karma, Silver, and Spirit Qi`);
+  state.offlineLastClaim = state.offlineLastSeen;
+  collectOfflineTime();
+  persistOffline();
+  updateOfflineBadge();
+  return offlineRewardFor(state.offlinePendingSeconds);
 }
-window.addEventListener("beforeunload", () => { persistOffline(); persistPets(); persistFullSave(); });
+function updateOfflineBadge() {
+  const btn = document.querySelector('.nav button[data-tab="Cycle"]');
+  if (!btn) return;
+  btn.classList.toggle(
+    "has-reward",
+    (state.offlinePendingSeconds || 0) >= OFFLINE_READY_SECONDS,
+  );
+}
+function claimOfflineRewards(closeAfter = false) {
+  const reward = offlineRewardFor(state.offlinePendingSeconds);
+  if (!reward.ready) return toast("No offline rewards ready yet");
+  state.silver += reward.silver;
+  state.qi += reward.qi;
+  state.karma += reward.karma;
+  state.refineShards += reward.refineShards;
+  state.offlineTotalSeconds = (state.offlineTotalSeconds || 0) + reward.seconds;
+  state.offlineClaims = (state.offlineClaims || 0) + 1;
+  state.offlinePendingSeconds = 0;
+  persistOffline();
+  persistFullSave();
+  if (closeAfter) closeOfflineModal();
+  render();
+  updateHud();
+  toast(
+    `Offline rewards claimed · +${fmt(reward.silver)} Silver · +${fmt(reward.qi)} Qi · +${reward.karma} Karma${reward.refineShards ? ` · +${reward.refineShards} Refine` : ""}`,
+  );
+}
+function offlineRewardTilesHTML(reward) {
+  const rows = [
+    ["◈", "Silver", fmt(reward.silver)],
+    ["☯", "Spirit Qi", fmt(reward.qi)],
+    ["✦", "Karma", fmt(reward.karma)],
+    ["❖", "Refine", fmt(reward.refineShards)],
+  ];
+  return `<div class="offline-rewards">${rows.map(([icon, label, value]) =>
+    `<div class="offline-reward"><span>${icon}</span><b>${value}</b><small>${label}</small></div>`
+  ).join("")}</div>`;
+}
+function offlineMeterHTML(reward) {
+  const progress = Math.min(100, (reward.seconds / OFFLINE_CAP_SECONDS) * 100);
+  const left = reward.capped
+    ? "24h cap"
+    : `${Math.max(0, Math.round(progress))}% of 24h`;
+  return `<div class="offline-meter-head"><span>${reward.ready ? `${formatOfflineDuration(reward.seconds)} cultivated` : "Begin resting to gather rewards"}</span><span>${left}</span></div><div class="offline-meter"><i style="width:${progress}%"></i></div>`;
+}
+function offlineCardHTML() {
+  const reward = offlineRewardFor(state.offlinePendingSeconds);
+  const bonus = Math.round((reward.bonus - 1) * 100);
+  return `<section class="offline-card${reward.ready ? " ready" : ""}">
+    <div class="offline-head">
+      <div class="offline-emblem"><span>☾</span></div>
+      <div class="offline-title"><span>OFFLINE CULTIVATION</span><b>${reward.ready ? "Rewards await your return" : "The spirit rests"}</b></div>
+      <span class="offline-status${reward.ready ? " ready" : ""}">${reward.ready ? "READY" : "IDLE"}</span>
+    </div>
+    <p class="offline-desc">Silver, Spirit Qi, Karma, and Refine Shards gather while the game is closed or hidden.</p>
+    ${offlineMeterHTML(reward)}
+    ${offlineRewardTilesHTML(reward)}
+    <div class="offline-footer">
+      <span class="offline-bonus${bonus > 0 ? "" : " idle"}">${bonus > 0 ? `MEDITATION +${bonus}%` : "MEDITATION · +10% EVERY 4H"}</span>
+      <span class="offline-stat">${state.offlineClaims || 0} claims · ${formatOfflineDuration(state.offlineTotalSeconds || 0)} total</span>
+    </div>
+    <button class="offline-claim" onclick="claimOfflineRewards()" ${reward.ready ? "" : "disabled"}>${reward.ready ? `CLAIM ${fmt(reward.karma)} KARMA + REWARDS` : "GATHER REWARDS WHILE AWAY"}</button>
+    ${reward.ready ? `<button class="btn secondary offline-open" onclick="openOfflineModal()">VIEW REWARD BREAKDOWN</button>` : ""}
+  </section>`;
+}
+function openOfflineModal() {
+  const reward = offlineRewardFor(state.offlinePendingSeconds);
+  const bonus = Math.round((reward.bonus - 1) * 100);
+  $("modal").innerHTML = `<button class="modal-close" onclick="closeOfflineModal()">×</button>
+    <div class="offline-modal-head">
+      <div class="offline-emblem large"><span>☾</span></div>
+      <div><span class="offline-kicker">WELCOME BACK</span><h2>Offline Cultivation</h2><p>Your spirit kept refining while you were away.</p></div>
+    </div>
+    <div class="offline-summary">
+      <div><span>Time cultivated</span><b>${formatOfflineDuration(reward.seconds)}</b></div>
+      <div><span>Meditation</span><b class="${bonus > 0 ? "offline-positive" : "offline-muted"}">${bonus > 0 ? `+${bonus}%` : "—"}</b></div>
+      <div><span>Lifetime</span><b>${formatOfflineDuration(state.offlineTotalSeconds || 0)}</b></div>
+    </div>
+    ${offlineMeterHTML(reward)}
+    ${offlineRewardTilesHTML(reward)}
+    <button class="offline-claim" onclick="claimOfflineRewards(true)" ${reward.ready ? "" : "disabled"}>${reward.ready ? "CLAIM ALL REWARDS" : "GATHER MORE OFFLINE TIME"}</button>
+    <button class="btn secondary offline-later" onclick="closeOfflineModal()">CONTINUE CULTIVATING</button>
+    <p class="offline-note">Rewards accrue while the game is closed or the tab is hidden. Base rewards cap at 24 hours. Every 4 hours of rest adds +10% meditation bonus, up to +50%.</p>`;
+  offlineModalOpen = true;
+  $("modalBack").classList.add("open");
+}
+function closeOfflineModal() {
+  offlineModalOpen = false;
+  $("modalBack").classList.remove("open");
+}
+function maybeShowOfflineRewards() {
+  if (state.trial) return;
+  if ((state.offlinePendingSeconds || 0) < OFFLINE_AUTO_SHOW_SECONDS) return;
+  if (offlineModalOpen || $("modalBack").classList.contains("open")) return;
+  setTimeout(() => {
+    if (offlineModalOpen || $("modalBack").classList.contains("open") || state.trial) return;
+    openOfflineModal();
+  }, 850);
+}
+let offlineModalOpen = false;
+window.addEventListener("beforeunload", () => {
+  if (document.visibilityState !== "hidden") state.offlineLastSeen = Date.now();
+  persistOffline();
+  persistPets();
+  persistFullSave();
+});
 function safeResetGame() {
   if (!confirm("Reset all Blade of Samsara progress? This cannot be undone.")) return;
   localStorage.removeItem("blade-samsara-save");
@@ -932,6 +1108,7 @@ function claimGuidedQuest(step) {
 }
 function openDaily() {
   ensureDaily();
+  offlineModalOpen = false;
   const modal = $("modal");
   const tabs = ["DAILY", "GUIDED", "ACHIEVEMENTS"]
     .map((tab) => `<button class="claim ${state.questTab === tab ? "" : "secondary"}" onclick="setQuestTab('${tab}')">${tab}</button>`)
@@ -1002,6 +1179,7 @@ function claimDaily(index) {
 }
 function render() {
   updateHud();
+  updateOfflineBadge();
   document
     .querySelectorAll(".nav button")
     .forEach((b) => b.classList.toggle("active", b.dataset.tab === state.tab));
@@ -1500,7 +1678,7 @@ function karmaEarned() {
   return clearedStages + zoneBonuses;
 }
 function cycleHTML() {
-  updateOfflineLevels();
+  updateOfflineBadge();
   const earned = karmaEarned();
   const stageKarma = state.highestClearedZone * 50 + state.highestClearedStage;
   const zoneKarma = state.highestClearedZone * 50;
@@ -1520,7 +1698,7 @@ function cycleHTML() {
     "Health",
     "Drop and chest rates",
   ];
-  return `<div class="card"><div class="item-top"><span class="item-name">Past-Life Resonance</span><span class="tag">CYCLE ${state.cycle}</span></div><div class="item-desc">Gain a permanent +10% Spirit Qi multiplier for each zone cleared when you reincarnate.</div><div class="item-meta"><span>Resonance ×${resonanceMultiplier().toFixed(2)}</span><span>Karma Points ${fmt(state.karma)} ✦</span></div><div class="muted" style="margin-top:6px">Next reincarnation: +${(state.highestClearedZone * 10).toFixed(0)}% resonance from ${state.highestClearedZone} cleared zone${state.highestClearedZone === 1 ? "" : "s"}.</div><button class="btn" style="margin-top:10px" onclick="reincarnate()">⟳ REINCARNATE · EARN ${fmt(earned)} KARMA</button><button class="btn secondary" style="margin-top:10px" onclick="safeResetGame()">SAFE RESET GAME</button><div class="muted" style="margin-top:6px">Karma: ${fmt(stageKarma)} for cleared stages + ${fmt(zoneKarma)} Zone-clear bonus (50 per Zone).</div><div class="muted" style="margin-top:6px">Resets Stage, Silver, Spirit Qi, Training, and Realm. Arts, Methods, Gear, and perks remain.</div></div><div class="card"><div class="card-title">Offline Progress</div><div class="item-desc">Earn 10 Karma, accumulated Silver, and accumulated Spirit Qi per 2-hour level. Maximum 12 levels (24 hours).</div><div class="mastery"><div class="mastery-head"><span>Offline levels</span><span>${state.offlineLevels}/12 · ${state.offlineLevels * 10} Karma ready</span></div><div class="tierbar"><i style="width:${Math.min(100, state.offlineLevels / 12 * 100)}%"></i></div></div><button class="btn" style="margin-top:9px" onclick="claimOfflineKarma()" ${state.offlineLevels ? "" : "disabled"}>CLAIM KARMA · ${state.offlineLevels * 10} ✦</button></div><div class="card"><div class="card-title">Permanent Past-Life Perks</div>${names.map((n, i) => `<div class="item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${n} <span class="muted">Lv.${state.perks[i]}</span></span><button class="btn" onclick="buyPerk(${i})" ${state.karma < perkCost(i) ? "disabled" : ""}>${perkCost(i)} ✦</button></div><div class="item-desc">${desc[i]} · +${(state.perks[i] + 1) * 5}% per level</div></div>`).join("")}</div><div class="card"><div class="card-title">Cycle Record</div><div class="item-meta" style="margin-top:7px"><span>Highest Zone ${state.highestClearedZone}</span><span>Highest Realm ${realms[state.realm]}</span><span>Cycles ${state.cycle}</span></div></div>`;
+  return `<div class="card"><div class="item-top"><span class="item-name">Past-Life Resonance</span><span class="tag">CYCLE ${state.cycle}</span></div><div class="item-desc">Gain a permanent +10% Spirit Qi multiplier for each zone cleared when you reincarnate.</div><div class="item-meta"><span>Resonance ×${resonanceMultiplier().toFixed(2)}</span><span>Karma Points ${fmt(state.karma)} ✦</span></div><div class="muted" style="margin-top:6px">Next reincarnation: +${(state.highestClearedZone * 10).toFixed(0)}% resonance from ${state.highestClearedZone} cleared zone${state.highestClearedZone === 1 ? "" : "s"}.</div><button class="btn" style="margin-top:10px" onclick="reincarnate()">⟳ REINCARNATE · EARN ${fmt(earned)} KARMA</button><button class="btn secondary" style="margin-top:10px" onclick="safeResetGame()">SAFE RESET GAME</button><div class="muted" style="margin-top:6px">Karma: ${fmt(stageKarma)} for cleared stages + ${fmt(zoneKarma)} Zone-clear bonus (50 per Zone).</div><div class="muted" style="margin-top:6px">Resets Stage, Silver, Spirit Qi, Training, and Realm. Arts, Methods, Gear, and perks remain.</div></div>${offlineCardHTML()}<div class="card"><div class="card-title">Permanent Past-Life Perks</div>${names.map((n, i) => `<div class="item" style="margin:7px 0 0;padding:8px"><div class="item-top"><span class="item-name">${n} <span class="muted">Lv.${state.perks[i]}</span></span><button class="btn" onclick="buyPerk(${i})" ${state.karma < perkCost(i) ? "disabled" : ""}>${perkCost(i)} ✦</button></div><div class="item-desc">${desc[i]} · +${(state.perks[i] + 1) * 5}% per level</div></div>`).join("")}</div><div class="card"><div class="card-title">Cycle Record</div><div class="item-meta" style="margin-top:7px"><span>Highest Zone ${state.highestClearedZone}</span><span>Highest Realm ${realms[state.realm]}</span><span>Cycles ${state.cycle}</span></div></div>`;
 }
 function perkCost(i) {
   const level = Math.max(0, Number(state.perks[i]) || 0);
@@ -1587,6 +1765,7 @@ function dungeonReward(index, tier) {
 }
 function openTrials() {
   ensureDaily();
+  offlineModalOpen = false;
   const floor = state.trialFloor;
   const m = $("modal");
   const refine = 2 + Math.floor(floor / 3) + (floor % 5 === 0 ? 5 : 0);
@@ -1608,6 +1787,10 @@ function openTrials() {
   $("modalBack").classList.add("open");
 }
 function closeModal() {
+  if (offlineModalOpen) {
+    closeOfflineModal();
+    return;
+  }
   if (state.trial) {
     if (state.trial.dungeon !== undefined) finishDungeon(false);
     else finishTrial(false);
@@ -2169,34 +2352,18 @@ function toggleBattle() {
   updateHud();
   toast(state.battleActive ? "Battle resumed" : "Battle paused");
 }
-function enemyFighterMarkup(name, extraClass = "") {
-  return `<div class="fighter enemy ${extraClass}" data-name="${name}" title="${name}"><div class="shadow"></div><div class="figure"><div class="aura"></div><div class="legs"></div><div class="robe"></div><div class="body"></div><div class="sash"></div><div class="shoulder"></div><div class="head"></div><div class="hair"></div><div class="weapon"></div></div></div>`;
-}
-
 function renderNormalEnemyPack() {
   const pack = $("enemyPack");
   const original = $("enemy");
   if (!pack || !original) return;
-  if (state.trial || state.stage === 50) {
-    pack.classList.remove("normal-pack");
-    original.className = "fighter enemy";
-    original.style.display = "block";
-    pack.innerHTML = "";
-    pack.appendChild(original);
-    return;
-  }
-  pack.classList.add("normal-pack");
-  const enemies = ["Ashen Wolf", "Stonefang", "Mist Stalker", "Ember Hound", "Gale Panther"];
-  const start = (state.stage + state.zone - 2) % enemies.length;
-  original.className = "fighter enemy normal-target enemy-type-0";
-  original.setAttribute("data-name", state.enemyName || enemies[start]);
-  original.setAttribute("title", state.enemyName || enemies[start]);
+  // The arena now always presents one opponent, including normal stages.
+  pack.classList.remove("normal-pack");
+  original.className = "fighter enemy";
+  original.style.display = "block";
   pack.innerHTML = "";
   pack.appendChild(original);
-  pack.insertAdjacentHTML("beforeend", Array.from({ length: 4 }, (_, index) => {
-    const name = enemies[(start + index + 1) % enemies.length];
-    return enemyFighterMarkup(name, `normal-fighter enemy-type-${index + 1}`);
-  }).join(""));
+  if (state.stage !== 50)
+    original.classList.add(`enemy-type-${(state.zone + state.stage - 2) % 5}`);
 }
 function spawnEnemy() {
   state.enemySerial++;
@@ -2260,7 +2427,44 @@ document.querySelectorAll(".nav button").forEach((b) =>
 );
 spawnEnemy();
 buildArenaAtmosphere();
+initializeOfflineRewards();
 render();
+maybeShowOfflineRewards();
+
+setInterval(() => {
+  if (document.visibilityState === "hidden") return;
+  state.offlineLastSeen = Date.now();
+  persistOffline();
+}, OFFLINE_TICK_MS);
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    state.offlineLastSeen = Date.now();
+    persistOffline();
+    persistFullSave();
+    return;
+  }
+  const before = state.offlinePendingSeconds || 0;
+  const elapsed = collectOfflineTime();
+  if (elapsed > 0) {
+    persistFullSave();
+    if (
+      state.offlinePendingSeconds >= OFFLINE_READY_SECONDS &&
+      before < OFFLINE_READY_SECONDS
+    )
+      toast("Offline cultivation rewards are ready");
+  }
+  updateOfflineBadge();
+  updateHud();
+  if (state.tab === "Cycle") render();
+  if (
+    state.offlinePendingSeconds >= OFFLINE_AUTO_SHOW_SECONDS &&
+    !offlineModalOpen &&
+    !$("modalBack").classList.contains("open") &&
+    !state.trial
+  )
+    openOfflineModal();
+});
 let attackElapsed = 0;
 let enemyAttackElapsed = 0;
 let heavyDamageArmed = false;
@@ -2466,6 +2670,7 @@ function summon(count) {
   if (count === 10) showSummonReveal(results);
 }
 function showSummonReveal(results) {
+  offlineModalOpen = false;
   const rarities = ["Common", "Fine", "Rare", "Exalted", "Epic", "Mythic", "Divine", "Celestial"];
   const cards = results.map((name, index) => {
     const rarity = name.match(/^(Common|Fine|Rare|Exalted|Epic|Mythic|Divine|Celestial)\b/)?.[1] || rarities[Math.min(rarities.length - 1, Math.max(0, index % 3))];
